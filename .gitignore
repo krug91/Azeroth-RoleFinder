@@ -16,3 +16,4 @@ Thumbs.db
 luac.out
 *.log
 coverage/
+.release/
