@@ -23,7 +23,7 @@ text = toc.read_text()
 metadata = dict(re.findall(r"^##\s*([^:]+):\s*(.*?)\s*$", text, re.MULTILINE))
 version = metadata.get("Version", "")
 require(re.fullmatch(r"\d+\.\d+\.\d+(?:-(?:alpha|beta)(?:\.\d+)?)?", version),
-        "TOC Version must be a release version such as 0.3.20 or 0.3.20-beta.1")
+        "TOC Version must be a release version such as 1.0.1 or 1.0.1-beta.1")
 require(metadata.get("Interface") == "16001", "Expected WoW Forever Interface 16001")
 require(metadata.get("AllowLoadGameType") == "camelot", "Expected Forever game type")
 ref = os.environ.get("GITHUB_REF", "")
@@ -33,7 +33,8 @@ display_versions = re.findall(r"Azeroth RoleFinder (\d+\.\d+\.\d+(?:-[\w.]+)?)",
 require(display_versions and all(v == version for v in display_versions),
         "Main.lua chat version must match TOC Version")
 
-required = {toc, root / "Assets/Icon-AddOns.tga", root / "Assets/Icon-Header.tga"}
+required = {toc, root / "Assets/Icon-AddOns.tga", root / "Assets/Icon-Header.tga",
+            root / "Assets/Icon-Players.tga", root / "Assets/Icon-Groups.tga"}
 for line in text.splitlines():
     line = line.strip()
     if line and not line.startswith("#"):

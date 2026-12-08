@@ -66,7 +66,7 @@ function addon.SetupNewMatches(browse, getState)
             row:HookScript("OnLeave", CancelHover)
             row:HookScript("OnHide", CancelHover)
         end
-        local show = getState().newMatches ~= false and browse:IsVisible() and tracker:IsNew(row.resultID, GetTime())
+        local show = getState().mode ~= "groups" and getState().newMatches ~= false and browse:IsVisible() and tracker:IsNew(row.resultID, GetTime())
         row.arfNewBadge:SetShown(show)
         row.arfNewGlow:SetShown(show)
         if not show then CancelHover(row) end
@@ -103,7 +103,7 @@ function addon.SetupNewMatches(browse, getState)
             if info and info.numMembers == 1 and not info.hasSelf then
                 entries[#entries + 1] = {
                     id = id, key = info.leaderName or tostring(id),
-                    matches = addon.Matches(C_LFGList.GetSearchResultPlayerInfo(id, 1), getState(), info),
+                    matches = getState().mode ~= "groups" and addon.Matches(C_LFGList.GetSearchResultPlayerInfo(id, 1), getState(), info),
                 }
             end
         end

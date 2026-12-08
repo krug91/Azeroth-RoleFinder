@@ -1,0 +1,19 @@
+Azeroth RoleFinder 1.0.0
+
+New features
+- Switch between Players and Groups with icon-and-text mode buttons.
+- Filter groups by open Tank, Healer or DPS positions reported by Blizzard.
+- Keep separate class/role/playstyle selections for each mode during your login session.
+- See friend and guildmate indicators beside individual player names, with explanatory tooltips.
+- View shared dungeon history from the last seven days via the clock beside a player's activity.
+- Preview the social and history indicators with /arf demo; exit with /arf demo off.
+
+Improvements
+- Role counters adapt to the selected mode and respect its other filters.
+- Groups with missing availability data do not satisfy an active role filter.
+- Reset clears the current mode's filters while preserving the other mode's selections.
+- Improved filter-card spacing and a gold highlight for the selected mode.
+
+Dungeon history records observed shared presence, not dungeon completion. It starts collecting after installation and is saved separately per character. Its background check runs every 30 seconds only while grouped inside a dungeon.
+
+WoW Forever 1.60.1 only. No additional addons required.

@@ -3,6 +3,8 @@ local state = addon.NewState()
 local buttons = {}
 local browse, panel, countText, summaryText
 local titleText
+local classLabel, roleLabel, resetButton
+local modeButtons = {}
 local demoCases, demoIndex = {}, 0
 addon.demoMode = false
 local demoPatterns = {
@@ -47,7 +49,7 @@ local extraHeight = 220
 local viewport, newToggle, compactToggle
 local styleButtons = {}
 local UpdateLayout
-local appliedCompact, appliedExpanded
+local appliedCompact, appliedExpanded, appliedMode
 local styleDisclosure
 local function StyleName(id)
     return GetGeneralPlaystyleString and GetGeneralPlaystyleString(id) or ({"Learning", "Relaxed", "Competitive", "Carry"})[id]
@@ -70,8 +72,18 @@ local function ClassName(class)
 end
 
 local function UpdateControls()
+    local view = addon.ViewState(state)
+    local groups = state.mode == "groups"
+    for mode, button in pairs(modeButtons) do
+        local selected = state.mode == mode
+        button:SetText((selected and "|cffffd100" or "|cffffffff") .. (mode == "players" and "Players" or "Groups") .. "|r")
+        button.modeIcon:SetVertexColor(selected and 1 or 0.8, selected and 0.82 or 0.8, selected and 0 or 0.8)
+        button.activeBorder:SetShown(selected)
+        button:SetButtonState("NORMAL")
+    end
     for _, button in ipairs(buttons) do
-        local selected = state[button.kind][button.key] == true
+        local values = button.kind == "classes" and state or view
+        local selected = values[button.kind][button.key] == true
         button.selected:SetShown(selected)
         local excluded = button.kind == "classes" and state.excluded[button.key]
         button.excluded:SetShown(excluded == true)
@@ -81,12 +93,12 @@ local function UpdateControls()
         button.icon:SetAlpha(selected and 1 or 0.65)
     end
     for id, button in ipairs(styleButtons) do
-        button:SetText((state.styles[id] and "|cffffd100" or "|cffffffff") .. StyleName(id) .. "|r")
+        button:SetText((view.styles[id] and "|cffffd100" or "|cffffffff") .. StyleName(id) .. "|r")
     end
     if styleDisclosure then
         local count = 0
-        for _ in pairs(state.styles) do count = count + 1 end
-        styleDisclosure:SetText((state.stylesExpanded and "- Styles" or "+ Styles") .. (count > 0 and " (" .. count .. ")" or ""))
+        for _ in pairs(view.styles) do count = count + 1 end
+        styleDisclosure:SetText((view.stylesExpanded and "- Styles" or "+ Styles") .. (count > 0 and " (" .. count .. ")" or ""))
     end
     if newToggle then newToggle:SetChecked(state.newMatches) end
     if compactToggle then compactToggle:SetChecked(state.compact) end
@@ -96,30 +108,35 @@ local function UpdateControls()
         if state.classes[class] then classes[#classes + 1] = ClassName(class) end
     end
     for _, role in ipairs(addon.roleOrder) do
-        if state.roles[role] then roles[#roles + 1] = roleLabels[role] end
+        if view.roles[role] then roles[#roles + 1] = roleLabels[role] end
     end
     for _, class in ipairs(addon.classOrder) do
         if state.excluded[class] then classes[#classes + 1] = "No " .. ClassName(class) end
     end
-    summaryText:SetText((#classes > 0 and table.concat(classes, ", ") or "All classes") .. " | " ..
-        (#roles > 0 and table.concat(roles, ", ") or "All roles"))
+    if groups then
+        summaryText:SetText(#roles > 0 and "Groups with room for " .. table.concat(roles, ", ") or "All groups")
+    else
+        summaryText:SetText((#classes > 0 and table.concat(classes, ", ") or "All classes") .. " | " ..
+            (#roles > 0 and table.concat(roles, ", ") or "All roles"))
+    end
 end
 
 local function ApplyFiltersInternal(force)
     stats.scans = stats.scans + 1
-    stage = "reading players"
+    stage = "reading listings"
     local entries, shown, total, snapshot, roleCounts = addon.FilterResults(browse.results, state,
-        C_LFGList.GetSearchResultInfo, C_LFGList.GetSearchResultPlayerInfo)
+        C_LFGList.GetSearchResultInfo, C_LFGList.GetSearchResultPlayerInfo, C_LFGList.GetSearchResultMemberCounts)
     lastSnapshot = snapshot
-    countText:SetText(string.format("Players: %d / %d", shown, total))
+    countText:SetText(string.format("%s: %d / %d", state.mode == "groups" and "Groups" or "Players", shown, total))
     for _, button in ipairs(buttons) do
         if button.kind == "roles" then
             button.roleCount = roleCounts[button.key]
             button.countLabel:SetText(tostring(button.roleCount))
         end
     end
-    -- Keep Blizzard's provider when there are no filters, but update all counters.
-    if force == browse and not addon.IsActive(state) then return end
+    browse.NoResultsFound:SetShown(#entries == 0)
+    if #entries == 0 then browse.NoResultsFound:SetText(state.mode == "groups" and "No groups match these filters." or "No players match these filters.") end
+    -- Listing type is always filtered, even with no selected roles/classes.
     local signatureParts = {}
     for _, entry in ipairs(entries) do
         signatureParts[#signatureParts + 1] = tostring(entry.resultID) .. ":" .. tostring(entry.info.numMembers) .. ":" .. tostring(entry.info.hasSelf)
@@ -161,8 +178,6 @@ local function ApplyFiltersInternal(force)
     browse.ScrollBox:SetScrollPercentage(range > 0 and math.min(previousOffset / range, 1) or 0,
         ScrollBoxConstants.NoScrollInterpolation)
     lastProvider, lastSignature = provider, signature
-    browse.NoResultsFound:SetShown(#entries == 0)
-    if #entries == 0 then browse.NoResultsFound:SetText("No players match these filters.") end
     stage = "updating Blizzard buttons"
     browse:UpdateButtonState()
 end
@@ -217,7 +232,7 @@ local function CreateIcon(kind, key, label, atlas, x, y)
     button.selected:SetSize(53, 53)
     button.selected:SetPoint("CENTER")
     button:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square", "ADD")
-    button.kind, button.key = kind, key
+    button.kind, button.key, button.layoutX = kind, key, x
     button.excluded = button:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     button.excluded:SetPoint("BOTTOMRIGHT", 2, -2)
     button.excluded:SetText("|cffff2020X|r")
@@ -232,23 +247,30 @@ local function CreateIcon(kind, key, label, atlas, x, y)
     end
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     button:SetScript("OnClick", function(_, mouseButton)
+        local values = kind == "classes" and state or addon.ViewState(state)
         if kind == "classes" and mouseButton == "RightButton" then
             state.excluded[key] = not state.excluded[key] or nil
             state.classes[key] = nil
         else
             if kind == "classes" then state.excluded[key] = nil end
-            state[kind][key] = not state[kind][key] or nil
+            values[kind][key] = not values[kind][key] or nil
         end
         PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
         Refresh()
     end)
     button:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(label)
-        GameTooltip:AddLine(state[kind][key] and "Selected. Click to remove." or "Click to include. Multiple selections allowed.", 1, 0.82, 0, true)
+        local values = kind == "classes" and state or addon.ViewState(state)
+        GameTooltip:SetText(state.mode == "groups" and kind == "roles" and "Groups with room for " .. label or label)
+        GameTooltip:AddLine(values[kind][key] and "Selected. Click to remove." or "Click to include. Multiple selections allowed.", 1, 0.82, 0, true)
         if kind == "roles" then
-            GameTooltip:AddLine(tostring(self.roleCount or 0) .. " players match your class and style filters.", 1, 0.82, 0, true)
-            GameTooltip:AddLine("Counts ignore the selected role. Multi-role players count in each declared role.", 0.8, 0.8, 0.8, true)
+            if state.mode == "groups" then
+                GameTooltip:AddLine(tostring(self.roleCount or 0) .. " groups have an open position for this role and match your style filters.", 1, 0.82, 0, true)
+                GameTooltip:AddLine("Multiple roles match any selected role. Availability comes from Blizzard's listing data, not a guarantee of acceptance.", 0.8, 0.8, 0.8, true)
+            else
+                GameTooltip:AddLine(tostring(self.roleCount or 0) .. " players match your class and style filters.", 1, 0.82, 0, true)
+                GameTooltip:AddLine("Counts ignore the selected role. Multi-role players count in each declared role.", 0.8, 0.8, 0.8, true)
+            end
         end
         if kind == "classes" then GameTooltip:AddLine("Right-click: exclude class (red X).", 1, 0.4, 0.3) end
         GameTooltip:Show()
@@ -268,16 +290,36 @@ UpdateLayout = function()
     if not installed or layoutBusy or InCombatLockdown() then return end
     layoutBusy = true
     local scale = state.compact and 0.85 or 1
-    local expanded = state.stylesExpanded
-    local layoutChanged = appliedCompact ~= state.compact or appliedExpanded ~= expanded
-    extraHeight = (expanded and 220 or 170) * scale
+    local expanded = addon.ViewState(state).stylesExpanded
+    local groups = state.mode == "groups"
+    local offset = groups and -7 or 28
+    local layoutChanged = appliedCompact ~= state.compact or appliedExpanded ~= expanded or appliedMode ~= state.mode
+    extraHeight = ((expanded and 220 or 170) + offset) * scale
     if panel and layoutChanged then
         panel:SetScale(scale)
-        panel:SetHeight(expanded and 208 or 158)
-        for _, button in ipairs(styleButtons) do button:SetShown(expanded) end
-        if newToggle then newToggle:SetPoint("TOPLEFT", expanded and 10 or 110, expanded and -161 or -103) end
-        if compactToggle then compactToggle:SetPoint("TOPLEFT", expanded and 180 or 285, expanded and -161 or -103) end
-        if summaryText then summaryText:SetPoint("TOPLEFT", 10, expanded and -190 or -140) end
+        panel:SetHeight((expanded and 208 or 158) + offset)
+        classLabel:SetShown(not groups)
+        classLabel:SetPoint("TOPLEFT", 9, -42 - 28)
+        roleLabel:SetText(groups and "Needs" or "Role")
+        roleLabel:SetPoint("TOPLEFT", 9, -77 - offset)
+        for _, button in ipairs(buttons) do
+            if button.kind == "classes" then
+                button:SetShown(not groups)
+                button:SetPoint("TOPLEFT", button.layoutX, -33 - 28)
+            else button:SetPoint("TOPLEFT", button.layoutX, -68 - offset) end
+        end
+        resetButton:SetPoint("TOPRIGHT", -10, -71 - offset)
+        styleDisclosure:SetPoint("TOPLEFT", 9, -103 - offset)
+        for id, button in ipairs(styleButtons) do
+            button:SetShown(expanded)
+            button:SetPoint("TOPLEFT", 99 + ((id - 1) % 2) * 154, -103 - offset - math.floor((id - 1) / 2) * 26)
+        end
+        if newToggle then
+            newToggle:SetShown(not groups)
+            newToggle:SetPoint("TOPLEFT", expanded and 10 or 110, (expanded and -161 or -103) - offset)
+        end
+        if compactToggle then compactToggle:SetPoint("TOPLEFT", (groups or expanded) and 180 or 285, (expanded and -161 or -103) - offset) end
+        if summaryText then summaryText:SetPoint("TOPLEFT", 10, (expanded and -190 or -140) - offset) end
         panel:ClearAllPoints()
         panel:SetPoint("TOPLEFT", 16 / scale, -77 / scale)
         panel:SetPoint("TOPRIGHT", -16 / scale, -77 / scale)
@@ -286,7 +328,7 @@ UpdateLayout = function()
         viewport:SetPoint("TOPLEFT", browse, "TOPLEFT", 0, -extraHeight)
         browse.BackgroundArt:SetPoint("TOPLEFT", 4, -80 - extraHeight)
     end
-    appliedCompact, appliedExpanded = state.compact, expanded
+    appliedCompact, appliedExpanded, appliedMode = state.compact, expanded, state.mode
     local height = baseHeight + (browse:IsShown() and extraHeight or 0)
     if LFGParentFrame:GetHeight() ~= height then LFGParentFrame:SetHeight(height) end
     layoutBusy = false
@@ -311,8 +353,53 @@ local function Install()
     panel:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
     panel:SetBackdropBorderColor(0.65, 0.49, 0.23)
     titleText = Label("Azeroth RoleFinder" .. (addon.demoMode and " |cffffa500[DEMO]|r" or ""), 46, -14)
-    Label("Class", 9, -42)
-    Label("Role", 9, -77)
+    classLabel = Label("Class", 9, -42)
+    roleLabel = Label("Role", 9, -77)
+    for _, mode in ipairs({"players", "groups"}) do
+        local selectedMode = mode
+        local button = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+        button.mode = selectedMode
+        button:SetHeight(22)
+        -- Center the complete icon/text pair. A separate font string lets the
+        -- native button keep its label while the white glyph is tinted per mode.
+        local iconWidth = mode == "players" and 14 or 18
+        button.modeLabel = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+        button.modeLabel:SetPoint("CENTER", button, "CENTER", (iconWidth + 5) / 2, 0)
+        button:SetFontString(button.modeLabel)
+        button.modeIcon = button:CreateTexture(nil, "ARTWORK")
+        button.modeIcon:SetSize(iconWidth, 14)
+        button.modeIcon:SetPoint("RIGHT", button.modeLabel, "LEFT", -5, 0)
+        button.modeIcon:SetTexture("Interface\\AddOns\\AzerothRoleFinder\\Assets\\Icon-" .. (mode == "players" and "Players" or "Groups") .. ".tga")
+        button.activeBorder = CreateFrame("Frame", nil, button, "BackdropTemplate")
+        button.activeBorder:SetPoint("TOPLEFT", -1, 1)
+        button.activeBorder:SetPoint("BOTTOMRIGHT", 1, -1)
+        button.activeBorder:SetBackdrop({edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 8})
+        button.activeBorder:SetBackdropBorderColor(1, 0.82, 0, 1)
+        button.activeBorder:EnableMouse(false)
+        if mode == "players" then
+            button:SetPoint("TOPLEFT", 10, -35)
+            button:SetPoint("TOPRIGHT", panel, "TOP", -2, -35)
+        else
+            button:SetPoint("TOPLEFT", panel, "TOP", 2, -35)
+            button:SetPoint("TOPRIGHT", -10, -35)
+        end
+        button:SetScript("OnClick", function()
+            if state.mode == selectedMode then return end
+            state.mode = selectedMode
+            ForeverLFGFiltersSession = state
+            PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+            Refresh()
+        end)
+        button:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(selectedMode == "players" and "Find players" or "Find a group")
+            GameTooltip:AddLine(selectedMode == "players" and "Filter individual players by class, role and playstyle."
+                or "Filter groups by available role positions and playstyle. Multiple roles match any selected role.", 1, 0.82, 0, true)
+            GameTooltip:Show()
+        end)
+        button:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        modeButtons[mode] = button
+    end
     for i, class in ipairs(addon.classOrder) do
         CreateIcon("classes", class, ClassName(class), "groupfinder-icon-class-" .. string.lower(class), 57 + (i - 1) * 36, -33)
     end
@@ -320,6 +407,7 @@ local function Install()
         CreateIcon("roles", role, roleLabels[role], roleAtlases[role], 57 + (i - 1) * 72, -68)
     end
     local reset = CreateFrame("Button", nil, panel, "UIPanelButtonTemplate")
+    resetButton = reset
     reset:SetSize(76, 25)
     reset:SetPoint("TOPRIGHT", -10, -71)
     reset:SetText(RESET or "Reset")
@@ -332,12 +420,12 @@ local function Install()
     badge:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Azeroth RoleFinder")
-        GameTooltip:AddLine("Filter players by class and role.", 1, 0.82, 0)
+        GameTooltip:AddLine("Filter players or find groups with room for your role.", 1, 0.82, 0, true)
         GameTooltip:Show()
     end)
     badge:SetScript("OnLeave", function() GameTooltip:Hide() end)
     reset:SetScript("OnClick", function()
-        state = addon.NewState()
+        state = addon.ResetView(state)
         ForeverLFGFiltersSession = state
         Refresh()
     end)
@@ -346,7 +434,11 @@ local function Install()
     styleDisclosure:SetSize(85, 24)
     styleDisclosure:SetPoint("TOPLEFT", 9, -103)
     styleDisclosure:SetText("+ Styles")
-    styleDisclosure:SetScript("OnClick", function() state.stylesExpanded = not state.stylesExpanded; Refresh() end)
+    styleDisclosure:SetScript("OnClick", function()
+        local view = addon.ViewState(state)
+        view.stylesExpanded = not view.stylesExpanded
+        Refresh()
+    end)
     styleDisclosure:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText("Playstyle filters")
@@ -362,7 +454,8 @@ local function Install()
         button.styleID = id
         button:SetText(StyleName(id))
         button:SetScript("OnClick", function()
-            state.styles[styleID] = not state.styles[styleID] or nil
+            local view = addon.ViewState(state)
+            view.styles[styleID] = not view.styles[styleID] or nil
             Refresh()
         end)
         button:SetScript("OnEnter", function(self)
@@ -454,7 +547,7 @@ events:SetScript("OnEvent", function(_, event, ...)
     elseif event == "PLAYER_REGEN_ENABLED" then
         Install()
         UpdateLayout()
-    elseif event == "LFG_LIST_SEARCH_RESULT_UPDATED" and installed and browse:IsVisible() and addon.IsActive(state) then
+    elseif event == "LFG_LIST_SEARCH_RESULT_UPDATED" and installed and browse:IsVisible() then
         local resultID = ...
         dirtyResults[resultID] = true
         if queued then return end
@@ -464,7 +557,7 @@ events:SetScript("OnEvent", function(_, event, ...)
             queued = false
             local changed = dirtyResults
             dirtyResults = {}
-            if not browse:IsVisible() or not addon.IsActive(state) then return end
+            if not browse:IsVisible() then return end
             stats.batches = stats.batches + 1
             for id in pairs(changed) do
                 local previous = lastSnapshot[id]
@@ -472,8 +565,9 @@ events:SetScript("OnEvent", function(_, event, ...)
                     local info = C_LFGList.GetSearchResultInfo(id)
                     local solo = info and info.numMembers == 1 or false
                     local player = solo and C_LFGList.GetSearchResultPlayerInfo(id, 1) or nil
-                    local matches = solo and addon.Matches(player, state, info) or false
-                    local roleMask = solo and addon.Matches(player, state, info, true) and addon.RoleMask(player) or 0
+                    local members = state.mode == "groups" and info and not solo and C_LFGList.GetSearchResultMemberCounts
+                        and C_LFGList.GetSearchResultMemberCounts(id) or nil
+                    local matches, roleMask = addon.ResultMatch(info, player, state, members)
                     if not info or matches ~= previous.matches or solo ~= previous.solo or roleMask ~= previous.roleMask then
                         ApplyFilters(false)
                         break
@@ -496,22 +590,22 @@ SlashCmdList.FOREVERLFGFILTERS = function(message)
         local enabled = demoArgument == "on" or (demoArgument == "" and not addon.demoMode)
         addon.SetDemoMode(enabled)
         if enabled then
-            print("Azeroth RoleFinder: DEMO enabled. Open LFG with player results and hover the icons. Example data only; /arf demo off exits.")
+            print("Azeroth RoleFinder: DEMO enabled. Select Players in LFG and hover the icons. Example data only; /arf demo off exits.")
         else
             print("Azeroth RoleFinder: DEMO disabled. Real player indicators restored.")
         end
     elseif message:lower():match("^reset%s*$") then
-        state = addon.NewState()
+        state = addon.ResetView(state)
         ForeverLFGFiltersSession = state
         Refresh()
         print("Azeroth RoleFinder: filters reset.")
     elseif message:lower():match("^status%s*$") then
-        print(string.format("Azeroth RoleFinder 0.3.19: scans=%d, builds=%d, event batches=%d, visible=%s",
+        print(string.format("Azeroth RoleFinder 1.0.0: scans=%d, builds=%d, event batches=%d, visible=%s",
             stats.scans, stats.builds, stats.batches, tostring(installed and browse:IsVisible())))
         print("Filter state: applying=" .. tostring(applying) .. ", searching=" .. tostring(installed and browse.searching) .. ", stage=" .. stage)
         if lastError then print("Last filter error: " .. lastError) end
     else
-        print("Azeroth RoleFinder 0.3.19 — /arf reset clears filters. /arf status shows diagnostics. /arf demo previews friend, guild and history icons.")
+        print("Azeroth RoleFinder 1.0.0 — /arf reset clears filters. /arf status shows diagnostics. /arf demo previews friend, guild and history icons.")
     end
 end
 Install()

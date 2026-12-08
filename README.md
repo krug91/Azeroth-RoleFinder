@@ -2,13 +2,14 @@
 
 Class and role filters for Blizzard's Looking For Group browser in **WoW Forever**.
 
-Azeroth RoleFinder adds an icon-based filter panel to the existing LFG window. Keep Blizzard's player listings, messages and invites while narrowing the results to the players you need.
+Azeroth RoleFinder adds an icon-based filter panel to the existing LFG window. Find individual players by class and role, or groups with available positions for the roles you select, while keeping Blizzard's messages and invites.
 
 ## Features
 
-- **Class filters:** select multiple classes, or right-click a class to exclude it.
+- **Players / Groups:** icon-and-text buttons switch between individual players and groups with open role positions. A single-person icon identifies Players, three people identify Groups, and the active mode has a gold icon and border. Each mode remembers its own filters for the session.
+- **Class filters:** in Players, select multiple classes, or right-click a class to exclude it. Class controls are hidden in Groups.
 - **Role filters:** select Tank, Healer and DPS in any combination.
-- **Role counters:** see how many solo players match your class and playstyle filters for each role. Players declaring multiple roles count in each role.
+- **Role counters:** in Players, count matching solo players by declared role. In Groups, count groups with an available position for each role. Counts respect the mode's other filters and ignore the selected role; a listing may count under multiple roles.
 - **Friends and guildmates:** small blue friend and green guild icons appear next to solo players' names when Blizzard reports those relationships. Hover an icon for its meaning. Both can appear together; group advertisements and your own listing are not marked.
 - **Recently grouped:** a small clock beside a solo player's activity opens a tooltip listing dungeons you shared in the last seven days. It shows the latest shared visit for each dungeon, newest first. Long activity labels truncate before the clock reaches the roles; name and level spacing is unaffected.
 - **Playstyle filters:** multi-select buttons with labels supplied by the game. Collapse the Styles section while keeping its filters active.
@@ -37,16 +38,29 @@ If you download this repository as a ZIP, extract it and copy **only the inner `
 
 | Control | Action |
 | --- | --- |
+| Players / Groups | Switch listing type; retain separate filter choices |
 | Left-click a class or role | Toggle inclusion |
 | Right-click a class | Toggle exclusion, shown by a red X |
 | Styles | Expand/collapse playstyle choices |
 | New matches | Show/hide NEW markers |
 | Compact | Shrink the filter controls |
-| Reset | Clear filters and restore default display options |
+| Reset | Clear filters and collapse Styles in the current mode |
 
 No selected classes means all classes; no selected roles means all roles. Choices within a filter use OR, while class, role and playstyle filters combine with AND. For example, Priest + Shaman together with Healer shows healers from either class.
 
-Active filters target individual **Players** listings and hide **Groups**. Reset restores both. Settings survive `/reload` within the session and start clean on a fresh login.
+**Players** shows individual player listings. **Groups** shows group listings;
+its role row is labeled **Needs** and filters the `TANK_REMAINING`,
+`HEALER_REMAINING` and `DAMAGER_REMAINING` values reported by Blizzard.
+Select Healer to show groups with an open healer position, or Tank + Healer to
+show groups with space for either role. No roles selected shows all groups,
+including those with unknown slot data. Unknown slot data cannot satisfy a
+selected role; the addon never guesses availability from current composition.
+Availability does not guarantee that the leader will accept a player.
+
+Class/role/style selections and Styles expansion are remembered separately for
+each mode. Reset affects the current mode, preserving the other mode's choices.
+Compact is shared; NEW markers are available only in Players. Settings survive
+`/reload` within the session. A fresh login clears both modes and starts in Players.
 
 Dungeon history is saved separately per character and persists across logins.
 Collection works with the LFG window closed. It requires a grouped player inside
@@ -72,7 +86,7 @@ cannot reconstruct previous runs. Client presence APIs still need in-game valida
 
 `/flfg` remains available as an alias.
 
-For the demo, open LFG with individual player results, then enter `/arf demo`.
+For the demo, select Players in LFG with individual player results, then enter `/arf demo`.
 The header and tooltips show **[DEMO]**. Existing visible solo rows illustrate
 both social icons, friend only, guild only and no badges; the first example
 also has a three-dungeon history. Another example has ten dungeons to preview
@@ -88,7 +102,7 @@ client's dungeon presence APIs work during a real run.
 
 ## Development and checks
 
-Current version: **0.3.19**.
+Current version: **1.0.0**.
 
 Run the offline Lua 5.1 regression suite from the repository root:
 
@@ -96,7 +110,7 @@ Run the offline Lua 5.1 regression suite from the repository root:
 lua5.1 tests/test.lua
 ```
 
-The suite contains **216 checks** using a simulated WoW API and frame environment. These cover filtering, session state, scroll retention, event bursts, NEW lifetimes and hover cancellation, refresh status, player area display, friend/guild badges, dungeon history, and demo isolation with restoration of real indicators and layout. Offline checks do not replace in-game validation.
+The suite contains **246 checks** using a simulated WoW API and frame environment. These cover player/group filters and counters, independent mode state and layouts, changes to available group slots, scroll retention, event bursts, NEW lifetimes and hover cancellation, refresh status, player area display, friend/guild badges, dungeon history, and demo isolation. Offline checks do not replace in-game validation.
 
 You can optionally run against Blizzard's actual `LFGBrowseMixin:UpdateResults` function by supplying a local UI source file:
 
@@ -132,9 +146,9 @@ For each new release, update `## Version` in the TOC, the version displayed by
 then create an annotated tag matching the TOC version:
 
 ```sh
-# Example for the next release, after updating the version to 0.3.20:
-git tag -a v0.3.20 -m "Azeroth RoleFinder 0.3.20"
-git push origin v0.3.20
+# Example for the next release, after updating the version to 1.0.1:
+git tag -a v1.0.1 -m "Azeroth RoleFinder 1.0.1"
+git push origin v1.0.1
 ```
 
 Tags with `-alpha` or `-beta` publish prereleases. CurseForge can still review

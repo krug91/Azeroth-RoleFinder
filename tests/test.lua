@@ -44,7 +44,7 @@ local rows, shown, total = addon.FilterResults({1, 2, 3, 4, 99}, state, getInfo,
 check(#rows == 2 and shown == 2 and total == 3, "Active role filter excludes groups; deleted IDs skipped")
 check(rows[2].resultID == 2 and rows[2].index == 2, "Result identity and source index retained")
 local allRows = addon.FilterResults({1, 2, 3, 4}, addon.NewState(), getInfo, getPlayer)
-check(#allRows == 4 and allRows[4].resultID == 4, "Reset restores group listings")
+check(#allRows == 3 and allRows[3].resultID == 3, "Players mode without filters includes only solo listings")
 
 -- Run the real addon entrypoint against a small WoW frame/API harness.
 local frames = {}
@@ -181,7 +181,7 @@ local eventsIndex = #frames + 1
 assert(loadfile(root .. "/Main.lua"))("AzerothRoleFinder", addon)
 local events = frames[eventsIndex]
 events.scripts.OnEvent(events, "PLAYER_ENTERING_WORLD", true, false)
-check(LFGParentFrame.height == 705, "Browse grows by filter panel height")
+check(LFGParentFrame.height == 733, "Browse grows by filter panel height")
 local function click(kind, key)
     for _, f in ipairs(frames) do
         if rawget(f, "kind") == kind and rawget(f, "key") == key then
@@ -217,7 +217,7 @@ LFGBrowseFrame.scripts.OnHide()
 check(LFGParentFrame.height == 535, "Other Blizzard tabs keep original height")
 LFGBrowseFrame.shown = true
 LFGBrowseFrame.scripts.OnShow()
-check(LFGParentFrame.height == 705, "Reopening does not accumulate height")
+check(LFGParentFrame.height == 733, "Reopening does not accumulate height")
 click("classes", "MAGE")
 check(#LFGBrowseFrame.ScrollBox.provider.nodes == 0, "No matching Players does not display unrelated Groups")
 LFGBrowseFrame.results = {1, 2, 3}
@@ -264,7 +264,7 @@ LFGParentFrame.shown = true
 SlashCmdList.FOREVERLFGFILTERS("reset")
 LFGBrowseFrame.results = {1, 2, 3, 4}
 SlashCmdList.FOREVERLFGFILTERS("reset")
-check(#box.provider.nodes == 2, "Runtime Reset restores Players and Groups")
+check(#box.provider.nodes == 1 and #box.provider.nodes[1].nodes == 3, "Runtime Reset restores all players in Players mode")
 local assignProvider = box.SetDataProvider
 local failOnce = true
 box.SetDataProvider = function(self, ...)
@@ -319,12 +319,12 @@ local disclosure
 for _, f in ipairs(frames) do if rawget(f, "isStyleDisclosure") then disclosure=f end end
 check(not styleButton.shown and disclosure.text:find("(1)", 1, true), "Collapsed Styles display active count")
 disclosure.scripts.OnClick(disclosure)
-check(styleButton.shown and LFGParentFrame.height == 755, "Expanding Styles reveals choices and grows window")
+check(styleButton.shown and LFGParentFrame.height == 783, "Expanding Styles reveals choices and grows window")
 disclosure.scripts.OnClick(disclosure)
-check(not styleButton.shown and ForeverLFGFiltersSession.styles[2] and LFGParentFrame.height == 705, "Collapsing keeps style filter active and reclaims height")
+check(not styleButton.shown and ForeverLFGFiltersSession.styles[2] and LFGParentFrame.height == 733, "Collapsing keeps style filter active and reclaims height")
 compactCheck:SetChecked(true)
 compactCheck.scripts.OnClick(compactCheck)
-check(ForeverLFGFiltersSession.compact and math.abs(LFGParentFrame.height - (535 + 170*0.85)) < .01, "Compact checkbox shrinks filter area and window")
+check(ForeverLFGFiltersSession.compact and math.abs(LFGParentFrame.height - (535 + 198*0.85)) < .01, "Compact checkbox shrinks filter area and window")
 newCheck:SetChecked(false)
 newCheck.scripts.OnClick(newCheck)
 check(not ForeverLFGFiltersSession.newMatches, "New matches checkbox stores disabled state")
@@ -423,7 +423,7 @@ LFGBrowseFrame.searching=false
 local beforeSuccess=box.assignments
 LFGBrowseFrame:UpdateResults()
 check(statusLabel.text=="Players: 3 / 3", "Unfiltered success replaces stale Searching with player counts")
-check(box.assignments==beforeSuccess+1, "Unfiltered success retains Blizzard provider without addon rebuild")
+check(box.assignments==beforeSuccess+2, "Search success filters native mixed results to Players exactly once")
 LFGBrowseFrame.searchFailed=true
 LFGBrowseFrame:UpdateResults()
 check(statusLabel.text=="Search failed", "Failure displays failed status")
@@ -873,4 +873,102 @@ check(addon.demoMode, "Explicit demo on works and invalid arguments do not chang
 SlashCmdList.FOREVERLFGFILTERS("demo")
 check(not addon.demoMode and addon.GetDemoDungeonHistory(4001,historyNow)==nil, "Repeating demo command exits and restores real history lookup")
 check(HistoryFingerprint()==beforeDemoHistory, "Exiting and re-entering demo never leaves saved sample data")
+-- Groups use authoritative open-slot data, not guesses from group composition.
+local groupState=addon.NewState()
+groupState.mode="groups"
+groupState.classes.PRIEST,groupState.roles.TANK,groupState.excluded.WARRIOR=true,true,true
+local groupInfos={
+    [7001]={numMembers=4,generalPlaystyle=2},
+    [7002]={numMembers=3,generalPlaystyle=2},
+    [7003]={numMembers=2,generalPlaystyle=3},
+    [7004]={numMembers=3,generalPlaystyle=2},
+    [7005]={numMembers=1,generalPlaystyle=2},
+}
+local openSlots={
+    [7001]={TANK_REMAINING=0,HEALER_REMAINING=1,DAMAGER_REMAINING=0},
+    [7002]={TANK_REMAINING=1,HEALER_REMAINING=0,DAMAGER_REMAINING=1},
+    [7003]={TANK_REMAINING=0,HEALER_REMAINING=0,DAMAGER_REMAINING=1},
+}
+local function groupInfo(id) return groupInfos[id] end
+local slotReads=0
+local function memberInfo(id) slotReads=slotReads+1; return openSlots[id] end
+local function noPlayerRead() error("Groups must not query individual player roles") end
+local groupResults={7001,7002,7003,7004,7005,7999}
+local groupRows,groupShown,groupTotal,groupSnapshot,groupCounts=addon.FilterResults(groupResults,groupState,groupInfo,noPlayerRead,memberInfo)
+check(#groupRows==4 and groupShown==4 and groupTotal==4, "Groups mode includes only group listings and counts groups")
+check(groupCounts.TANK==1 and groupCounts.HEALER==1 and groupCounts.DAMAGER==2, "Group role counters count listings with open slots")
+groupState.groupFilters.roles.HEALER=true
+groupRows=addon.FilterResults(groupResults,groupState,groupInfo,noPlayerRead,memberInfo)
+check(#groupRows==1 and groupRows[1].resultID==7001, "Healer group filter uses HEALER_REMAINING")
+groupState.groupFilters.roles.TANK=true
+groupRows=addon.FilterResults(groupResults,groupState,groupInfo,noPlayerRead,memberInfo)
+check(#groupRows==2 and groupRows[2].resultID==7002 and groupRows[2].index==2, "Selected group roles use OR and preserve native order and IDs")
+groupState.groupFilters.styles[3]=true
+groupRows=addon.FilterResults(groupResults,groupState,groupInfo,noPlayerRead,memberInfo)
+check(#groupRows==0, "Group styles combine with needed roles using AND")
+groupState.groupFilters.roles={DAMAGER=true}
+groupRows,groupShown,groupTotal,groupSnapshot,groupCounts=addon.FilterResults(groupResults,groupState,groupInfo,noPlayerRead,memberInfo)
+check(#groupRows==1 and groupRows[1].resultID==7003 and groupCounts.DAMAGER==1, "Group styles restrict role counts independently of player filters")
+check(not addon.MatchesGroup(groupInfos[7004],groupState,nil), "Missing slot counts never imply a group needs a role")
+check(addon.GroupRoleMask({TANK_REMAINING=-1,HEALER_REMAINING="1",DAMAGER_REMAINING=0})==0, "Invalid or nonpositive remaining counts are not open positions")
+local groupRestored=addon.RestoreState(groupState,true)
+check(groupRestored.mode=="groups" and groupRestored.groupFilters.roles.DAMAGER and groupRestored.classes.PRIEST and groupRestored.roles.TANK, "Reload preserves mode and separate player/group filters")
+local freshModes=addon.RestoreState(groupState,false)
+check(freshModes.mode=="players" and next(freshModes.groupFilters.roles)==nil and next(freshModes.classes)==nil, "Fresh login resets both modes to Players defaults")
+local resetGroup=addon.ResetView(groupRestored)
+check(resetGroup.mode=="groups" and not addon.IsActive(resetGroup) and resetGroup.classes.PRIEST and resetGroup.roles.TANK, "Reset in Groups leaves player selections intact")
+resetGroup.groupFilters.roles.HEALER=true
+resetGroup.mode="players"
+local resetPlayer=addon.ResetView(resetGroup)
+check(not addon.IsActive(resetPlayer) and resetPlayer.groupFilters.roles.HEALER, "Reset in Players leaves group selections intact")
+
+for id,info in pairs(groupInfos) do infos[id]=info end
+C_LFGList.GetSearchResultMemberCounts=memberInfo
+LFGBrowseFrame.results={1,2,7001,7002,7003,7004}
+SlashCmdList.FOREVERLFGFILTERS("reset")
+click("classes","PRIEST")
+click("roles","HEALER")
+local tabs={}
+for _,f in ipairs(frames) do
+    local mode=rawget(f,"mode")
+    if mode=="players" or mode=="groups" then tabs[mode]=f end
+end
+check(tabs.players and tabs.groups, "Both mode selectors exist in the filter card")
+local function Switch(mode) tabs[mode].scripts.OnClick(tabs[mode]) end
+box:SetScrollPercentage(0)
+Switch("groups")
+check(ForeverLFGFiltersSession.mode=="groups" and #box.provider.nodes==1 and #box.provider.nodes[1].nodes==4, "Groups selector immediately filters cached results to Groups")
+check(not hunterButton.shown and not newCheck.shown and roleButtons.HEALER.shown, "Groups hides class and NEW controls while retaining role icons")
+check(LFGParentFrame.height==698 and box.percentage==0, "Groups reclaims class-row height without scrolling down")
+check(ForeverLFGFiltersSession.classes.PRIEST and ForeverLFGFiltersSession.roles.HEALER and not next(ForeverLFGFiltersSession.groupFilters.roles), "Switching modes preserves player choices without applying them to groups")
+click("roles","HEALER")
+check(ForeverLFGFiltersSession.groupFilters.roles.HEALER and #box.provider.nodes[1].nodes==1 and box.provider.nodes[1].nodes[1].data.resultID==7001, "Existing role icons edit the selected group's needed-role filter")
+check(roleButtons.TANK.countLabel.text=="1" and roleButtons.HEALER.countLabel.text=="1" and roleButtons.DAMAGER.countLabel.text=="2", "Role counters show groups with space independently of selected role")
+styleButton.scripts.OnClick(styleButton)
+check(ForeverLFGFiltersSession.groupFilters.styles[2] and not ForeverLFGFiltersSession.styles[2] and roleButtons.DAMAGER.countLabel.text=="1", "Style controls store separate group selections")
+roleButtons.HEALER.scripts.OnEnter(roleButtons.HEALER)
+check(GameTooltip.text=="Groups with room for Healer", "Groups role tooltip explains open-position semantics")
+disclosure.scripts.OnClick(disclosure)
+check(ForeverLFGFiltersSession.groupFilters.stylesExpanded and styleButton.shown and LFGParentFrame.height==748, "Group Styles expands within its own layout")
+Switch("players")
+check(hunterButton.shown and newCheck.shown and LFGParentFrame.height==733 and not styleButton.shown, "Players restores class icons, NEW toggle and previous collapsed layout")
+check(#box.provider.nodes[1].nodes==1 and box.provider.nodes[1].nodes[1].data.resultID==2, "Returning to Players restores the Priest/Healer result")
+Switch("groups")
+check(styleButton.shown and ForeverLFGFiltersSession.groupFilters.roles.HEALER, "Returning to Groups restores its role/style selections and expansion")
+openSlots[7001].HEALER_REMAINING=0
+events.scripts.OnEvent(events,"LFG_LIST_SEARCH_RESULT_UPDATED",7001)
+flushTimers()
+check(#box.provider.nodes==0 and LFGBrowseFrame.NoResultsFound.text=="No groups match these filters.", "A group filling its healer slot disappears on the native update event")
+openSlots[7001].HEALER_REMAINING=1
+events.scripts.OnEvent(events,"LFG_LIST_SEARCH_RESULT_UPDATED",7001)
+flushTimers()
+check(#box.provider.nodes[1].nodes==1 and not LFGBrowseFrame.NoResultsFound.shown, "A newly available healer slot returns without a server search")
+local beforeGroupBurst,readsBeforeGroupBurst=box.assignments,slotReads
+for _=1,20 do events.scripts.OnEvent(events,"LFG_LIST_SEARCH_RESULT_UPDATED",7002) end
+flushTimers()
+check(box.assignments==beforeGroupBurst and slotReads==readsBeforeGroupBurst+1, "Unchanged group event bursts query once without rebuilding the list")
+SlashCmdList.FOREVERLFGFILTERS("reset")
+check(ForeverLFGFiltersSession.mode=="groups" and #box.provider.nodes[1].nodes==4 and not styleButton.shown, "Reset clears only the current Groups filters and expansion")
+Switch("players")
+check(ForeverLFGFiltersSession.classes.PRIEST and ForeverLFGFiltersSession.roles.HEALER, "Group reset does not erase the player's saved filter choices")
 print(string.format("PASS: %d checks (filter, session, Blizzard integration harness)", checks))

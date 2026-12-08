@@ -8,3 +8,5 @@ move-folders:
 ignore:
   - tests
   - README.md
+
+manual-changelog: CHANGELOG.txt

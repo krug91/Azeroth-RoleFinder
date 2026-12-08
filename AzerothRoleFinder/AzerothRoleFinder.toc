@@ -3,7 +3,7 @@
 ## IconTexture: Interface\AddOns\AzerothRoleFinder\Assets\Icon-AddOns.tga
 ## Notes: Class and role icons inside Blizzard's Looking For Group browser.
 ## Author: Krug
-## Version: 0.3.19
+## Version: 1.0.0
 ## AllowLoadGameType: camelot
 ## SavedVariablesPerCharacter: ForeverLFGFiltersSession, AzerothRoleFinderHistory
 
