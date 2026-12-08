@@ -1,0 +1,18 @@
+# Distribution packages and local previews
+*.zip
+/AzerothRoleFinder-Icon.png
+/INSTALL-GR.txt
+/AzerothRoleFinder/README.md
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*~
+
+# Local test and diagnostic artifacts
+luac.out
+*.log
+coverage/

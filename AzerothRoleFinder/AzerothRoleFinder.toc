@@ -1,0 +1,14 @@
+## Interface: 16001
+## Title: Azeroth RoleFinder
+## IconTexture: Interface\AddOns\AzerothRoleFinder\Assets\Icon-AddOns.tga
+## Notes: Class and role icons inside Blizzard's Looking For Group browser.
+## Author: Krug
+## Version: 0.3.19
+## AllowLoadGameType: camelot
+## SavedVariablesPerCharacter: ForeverLFGFiltersSession
+
+Filter.lua
+NewMatches.lua
+RefreshAge.lua
+PlayerArea.lua
+Main.lua
