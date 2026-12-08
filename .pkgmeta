@@ -1,0 +1,10 @@
+# Package the addon subdirectory at the top level of the ZIP.
+package-as: AzerothRoleFinder
+enable-nolib-creation: no
+
+move-folders:
+  AzerothRoleFinder/AzerothRoleFinder: AzerothRoleFinder
+
+ignore:
+  - tests
+  - README.md
