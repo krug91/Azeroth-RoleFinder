@@ -81,7 +81,7 @@ function addon.SetupPlayerArea(browse)
         local width = 170
         local right = row:GetRight()
         if type(right) == "number" then
-            for _, key in ipairs({"Name", "Level", "ClassIcon", "NewPlayerFriendlyIcon", "DiscordIcon"}) do
+            for _, key in ipairs({"Name", "arfFriendBadge", "arfGuildBadge", "Level", "ClassIcon", "NewPlayerFriendlyIcon", "DiscordIcon"}) do
                 local item = row[key]
                 if (type(item) == "table" or type(item) == "userdata") and item.GetRight and item:IsShown() then
                     local edge = item:GetRight()
@@ -110,5 +110,8 @@ function addon.SetupPlayerArea(browse)
         if browse:IsVisible() then browse.ScrollBox:ForEachFrame(Update) end
     end)
     browse:HookScript("OnHide", function() HideTooltip() end)
+    addon.RefreshPlayerAreaRows = function()
+        if browse:IsVisible() then browse.ScrollBox:ForEachFrame(Update) end
+    end
     if browse:IsVisible() then browse.ScrollBox:ForEachFrame(Update) end
 end

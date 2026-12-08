@@ -9,6 +9,8 @@ Azeroth RoleFinder adds an icon-based filter panel to the existing LFG window. K
 - **Class filters:** select multiple classes, or right-click a class to exclude it.
 - **Role filters:** select Tank, Healer and DPS in any combination.
 - **Role counters:** see how many solo players match your class and playstyle filters for each role. Players declaring multiple roles count in each role.
+- **Friends and guildmates:** small blue friend and green guild icons appear next to solo players' names when Blizzard reports those relationships. Hover an icon for its meaning. Both can appear together; group advertisements and your own listing are not marked.
+- **Recently grouped:** a small clock beside a solo player's activity opens a tooltip listing dungeons you shared in the last seven days. It shows the latest shared visit for each dungeon, newest first. Long activity labels truncate before the clock reaches the roles; name and level spacing is unaffected.
 - **Playstyle filters:** multi-select buttons with labels supplied by the game. Collapse the Styles section while keeping its filters active.
 - **Player locations:** see the last area reported by LFG. Blue means another zone, green means the same zone as you. Hover for the full area name and explanation. Group advertisements do not show locations.
 - **NEW highlights:** identify newly observed players matching your filters after a refresh. Highlights clear after one second of hover, a click, or 15 seconds. The first loaded list is a baseline.
@@ -46,13 +48,43 @@ No selected classes means all classes; no selected roles means all roles. Choice
 
 Active filters target individual **Players** listings and hide **Groups**. Reset restores both. Settings survive `/reload` within the session and start clean on a fresh login.
 
+Dungeon history is saved separately per character and persists across logins.
+Collection works with the LFG window closed. It requires a grouped player inside
+a `party` instance and a connected groupmate whom the client reports visible and
+in the same party shard. An invitation, group membership alone, an outdoor quest
+group, a raid instance, or unknown/restricted presence data never creates a visit.
+The dungeon name and ID come from `GetInstanceInfo`; no boss completion is inferred.
+A small check runs every 30 seconds only while grouped inside a dungeon, to catch
+members who zone in later. No searches or addon messages are sent.
+
+Entries expire after seven days. Saved data is bounded to the 500 most recent
+players and 64 dungeons per player; the tooltip shows the latest eight dungeons
+and a count if there are more. History starts when this feature is installed and
+cannot reconstruct previous runs. Client presence APIs still need in-game validation.
+
 ## Commands
 
 - `/arf` — show help and the installed version.
 - `/arf reset` — clear filters.
 - `/arf status` — show diagnostic counters and the last filtering error, if any.
+- `/arf demo` — toggle a visual preview of friend, guild and recently grouped icons.
+- `/arf demo on` / `/arf demo off` — explicitly enable or disable that preview.
 
 `/flfg` remains available as an alias.
+
+For the demo, open LFG with individual player results, then enter `/arf demo`.
+The header and tooltips show **[DEMO]**. Existing visible solo rows illustrate
+both social icons, friend only, guild only and no badges; the first example
+also has a three-dungeon history. Another example has ten dungeons to preview
+the eight-line tooltip limit and the additional-dungeon count. Hover the icons
+to inspect their tooltips. No synthetic results are inserted into the list.
+
+This changes decorations only: player names, result data, filters, selection and
+scroll position stay intact. The preview does not save example relationships or
+visits, create timers, or send messages/searches. Real history collection remains
+independent. `/arf demo off` restores actual indicators; a UI reload or fresh
+login also starts with demo disabled. The demo tests appearance, not whether the
+client's dungeon presence APIs work during a real run.
 
 ## Development and checks
 
@@ -64,7 +96,7 @@ Run the offline Lua 5.1 regression suite from the repository root:
 lua5.1 tests/test.lua
 ```
 
-The suite contains **140 checks** using a simulated WoW API and frame environment. These cover filtering, session state, scroll retention, event bursts, NEW lifetimes and hover cancellation, refresh status and player area display. Offline checks do not replace in-game validation.
+The suite contains **216 checks** using a simulated WoW API and frame environment. These cover filtering, session state, scroll retention, event bursts, NEW lifetimes and hover cancellation, refresh status, player area display, friend/guild badges, dungeon history, and demo isolation with restoration of real indicators and layout. Offline checks do not replace in-game validation.
 
 You can optionally run against Blizzard's actual `LFGBrowseMixin:UpdateResults` function by supplying a local UI source file:
 

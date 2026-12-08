@@ -2,6 +2,46 @@ local _, addon = ...
 local state = addon.NewState()
 local buttons = {}
 local browse, panel, countText, summaryText
+local titleText
+local demoCases, demoIndex = {}, 0
+addon.demoMode = false
+local demoPatterns = {
+    { friend = true, guild = true, historyCount = 3 },
+    { friend = true, guild = false, historyCount = 10 },
+    { friend = false, guild = true, historyCount = 3 },
+    { friend = false, guild = false, historyCount = 0 },
+}
+function addon.GetDemoCase(resultID)
+    if not addon.demoMode or not resultID then return nil end
+    local info = C_LFGList.GetSearchResultInfo(resultID)
+    if not info or info.numMembers ~= 1 or info.hasSelf then return nil end
+    if not demoCases[resultID] then
+        demoIndex = demoIndex + 1
+        demoCases[resultID] = demoPatterns[(demoIndex - 1) % #demoPatterns + 1]
+    end
+    return demoCases[resultID]
+end
+function addon.GetDemoDungeonHistory(resultID, now)
+    if not addon.demoMode then return nil end
+    local sample = addon.GetDemoCase(resultID)
+    local entries = {}
+    if not sample or type(now) ~= "number" then return entries end
+    local names = {"Scholomance", "Stratholme", "Lower Blackrock Spire", "Upper Blackrock Spire",
+        "Blackrock Depths", "Dire Maul (East)", "Dire Maul (West)", "Sunken Temple", "Zul'Farrak", "Maraudon"}
+    for index = 1, sample.historyCount do
+        local age = sample.historyCount == 3 and ({0, 86400, 3 * 86400})[index] or (index - 1) * 43200
+        entries[index] = { name = names[index], lastSeen = now - age }
+    end
+    return entries
+end
+function addon.SetDemoMode(enabled)
+    addon.demoMode = enabled == true
+    demoCases, demoIndex = {}, 0
+    if titleText then titleText:SetText("Azeroth RoleFinder" .. (addon.demoMode and " |cffffa500[DEMO]|r" or "")) end
+    if addon.RefreshSocialRows then addon.RefreshSocialRows() end
+    if addon.RefreshPlayerAreaRows then addon.RefreshPlayerAreaRows() end
+    if addon.RefreshDungeonHistoryRows then addon.RefreshDungeonHistoryRows() end
+end
 local installed, layoutBusy, queued, applying = false, false, false, false
 local extraHeight = 220
 local viewport, newToggle, compactToggle
@@ -233,14 +273,14 @@ UpdateLayout = function()
     extraHeight = (expanded and 220 or 170) * scale
     if panel and layoutChanged then
         panel:SetScale(scale)
-        panel:SetHeight(expanded and 218 or 168)
+        panel:SetHeight(expanded and 208 or 158)
         for _, button in ipairs(styleButtons) do button:SetShown(expanded) end
         if newToggle then newToggle:SetPoint("TOPLEFT", expanded and 10 or 110, expanded and -161 or -103) end
         if compactToggle then compactToggle:SetPoint("TOPLEFT", expanded and 180 or 285, expanded and -161 or -103) end
-        if summaryText then summaryText:SetPoint("TOPLEFT", 10, expanded and -200 or -150) end
+        if summaryText then summaryText:SetPoint("TOPLEFT", 10, expanded and -190 or -140) end
         panel:ClearAllPoints()
-        panel:SetPoint("TOPLEFT", 10 / scale, -83 / scale)
-        panel:SetPoint("TOPRIGHT", -10 / scale, -83 / scale)
+        panel:SetPoint("TOPLEFT", 16 / scale, -77 / scale)
+        panel:SetPoint("TOPRIGHT", -16 / scale, -77 / scale)
     end
     if viewport and layoutChanged then
         viewport:SetPoint("TOPLEFT", browse, "TOPLEFT", 0, -extraHeight)
@@ -265,12 +305,12 @@ local function Install()
     installed = true
     baseHeight = LFGParentFrame:GetHeight()
     panel = CreateFrame("Frame", "ForeverLFGFiltersPanel", browse, "BackdropTemplate")
-    panel:SetPoint("TOPLEFT", 10, -83)
-    panel:SetPoint("TOPRIGHT", -10, -83)
-    panel:SetHeight(218)
+    panel:SetPoint("TOPLEFT", 16, -77)
+    panel:SetPoint("TOPRIGHT", -16, -77)
+    panel:SetHeight(208)
     panel:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 } })
     panel:SetBackdropBorderColor(0.65, 0.49, 0.23)
-    Label("Azeroth RoleFinder", 46, -14)
+    titleText = Label("Azeroth RoleFinder" .. (addon.demoMode and " |cffffa500[DEMO]|r" or ""), 46, -14)
     Label("Class", 9, -42)
     Label("Role", 9, -77)
     for i, class in ipairs(addon.classOrder) do
@@ -386,7 +426,9 @@ local function Install()
     browse.BackgroundArt:SetPoint("BOTTOMRIGHT", -4, 3)
     hooksecurefunc(browse, "UpdateResults", ApplyFilters)
     if addon.SetupNewMatches then addon.SetupNewMatches(browse, function() return state end) end
+    if addon.SetupPlayerSocial then addon.SetupPlayerSocial(browse) end
     if addon.SetupPlayerArea then addon.SetupPlayerArea(browse) end
+    if addon.SetupDungeonHistory then addon.SetupDungeonHistory(browse) end
     browse:HookScript("OnShow", function() UpdateLayout(); Refresh() end)
     browse:HookScript("OnHide", function() dirtyResults = {}; UpdateLayout() end)
     UpdateLayout()
@@ -445,7 +487,20 @@ end)
 SLASH_FOREVERLFGFILTERS1 = "/flfg"
 SLASH_FOREVERLFGFILTERS2 = "/arf"
 SlashCmdList.FOREVERLFGFILTERS = function(message)
-    if message:lower():match("^reset%s*$") then
+    local demoArgument = message:lower():match("^demo%s*(%a*)%s*$")
+    if demoArgument then
+        if demoArgument ~= "" and demoArgument ~= "on" and demoArgument ~= "off" then
+            print("Azeroth RoleFinder: use /arf demo, /arf demo on, or /arf demo off.")
+            return
+        end
+        local enabled = demoArgument == "on" or (demoArgument == "" and not addon.demoMode)
+        addon.SetDemoMode(enabled)
+        if enabled then
+            print("Azeroth RoleFinder: DEMO enabled. Open LFG with player results and hover the icons. Example data only; /arf demo off exits.")
+        else
+            print("Azeroth RoleFinder: DEMO disabled. Real player indicators restored.")
+        end
+    elseif message:lower():match("^reset%s*$") then
         state = addon.NewState()
         ForeverLFGFiltersSession = state
         Refresh()
@@ -456,7 +511,7 @@ SlashCmdList.FOREVERLFGFILTERS = function(message)
         print("Filter state: applying=" .. tostring(applying) .. ", searching=" .. tostring(installed and browse.searching) .. ", stage=" .. stage)
         if lastError then print("Last filter error: " .. lastError) end
     else
-        print("Azeroth RoleFinder 0.3.19 — /flfg reset clears filters. /flfg status shows activity counters and errors.")
+        print("Azeroth RoleFinder 0.3.19 — /arf reset clears filters. /arf status shows diagnostics. /arf demo previews friend, guild and history icons.")
     end
 end
 Install()

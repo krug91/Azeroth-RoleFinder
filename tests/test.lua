@@ -77,6 +77,7 @@ function methods:IsVisible()
     return self.shown and rawget(self, "visible") ~= false and (not parent or parent:IsVisible())
 end
 function methods:SetParent(parent) self.parent = parent end
+function methods:GetParent() return self.parent end
 function methods:SetShown(v) self.shown = v end
 function methods:SetPoint(point, relativeTo, relativePoint, x, y)
     if type(relativeTo) == "number" then
@@ -580,4 +581,296 @@ hover=BeginHover()
 clock=clock+1
 hover()
 check(not row.arfNewBadge.shown, "A fresh complete hover still dismisses the marker")
+-- Social indicators must identify solo players only and remain safe when rows
+-- are recycled, names are long, Discord is visible, or relationship data changes.
+assert(loadfile(root .. "/PlayerSocial.lua"))("AzerothRoleFinder", addon)
+infos[2001]={numMembers=1,numCharFriends=1,numBNetFriends=0,numGuildMates=0}
+local isFriend,isGuild=addon.GetListingSocial(2001)
+check(isFriend and not isGuild, "Character friend is recognized from solo listing")
+infos[2001].numCharFriends,infos[2001].numBNetFriends=0,1
+check(addon.GetListingSocial(2001), "Battle.net friend is recognized without scanning friend roster")
+infos[2001].numGuildMates=1
+isFriend,isGuild=addon.GetListingSocial(2001)
+check(isFriend and isGuild, "Friend and guild indicators can both apply")
+infos[2002]={numMembers=5,numCharFriends=1,numGuildMates=1}
+isFriend,isGuild=addon.GetListingSocial(2002)
+check(not isFriend and not isGuild, "Group relationships never imply the leader is a friend or guildmate")
+infos[2003]={numMembers=1,hasSelf=true,numCharFriends=1,numGuildMates=1}
+isFriend,isGuild=addon.GetListingSocial(2003)
+check(not isFriend and not isGuild, "Own listing is not socially marked")
+infos[2004]={numMembers=1}
+isFriend,isGuild=addon.GetListingSocial(2004)
+check(not isFriend and not isGuild, "Missing optional relationship counts are safe")
+check(not addon.GetListingSocial(99999), "Deleted social result is safe")
+local socialRow=frame()
+socialRow.resultID,socialRow.NameMaxWidth=2001,200
+socialRow.Name,socialRow.Level,socialRow.ClassIcon=frame(),frame(),frame()
+socialRow.DiscordIcon,socialRow.NewPlayerFriendlyIcon=frame(),frame()
+socialRow.DiscordIcon.GetWidth=function() return 16 end
+socialRow.NewPlayerFriendlyIcon.GetWidth=function() return 20 end
+socialRow.DiscordIcon:Hide()
+socialRow.NewPlayerFriendlyIcon:Hide()
+socialRow.Name.naturalWidth=250
+socialRow.Name.SetWidth=function(self,width) self.explicitWidth=width end
+socialRow.Name.GetWidth=function(self) return self.explicitWidth and self.explicitWidth>0 and self.explicitWidth or self.naturalWidth end
+local socialBrowse=frame()
+socialBrowse.ScrollBox=frame()
+socialBrowse.ScrollBox.ForEachFrame=function(_,callback) callback(socialRow) end
+local assignmentsBeforeSocial=box.assignments
+local timersBeforeSocial=#timers
+addon.SetupPlayerSocial(socialBrowse)
+check(socialRow.arfFriendBadge.shown and socialRow.arfGuildBadge.shown, "Both badges decorate an already visible player")
+check(socialRow.Name.explicitWidth==160, "Long name reserves room for two badges within native name width")
+check(socialRow.arfFriendBadge.lastPoint[2]==socialRow.Name and socialRow.arfGuildBadge.lastPoint[2]==socialRow.arfFriendBadge, "Social badges appear after name in friend/guild order")
+check(socialRow.Level.lastPoint[2]==socialRow.arfGuildBadge, "Level follows the social badges")
+check(socialRow.arfFriendBadge.mouseClicks==false and socialRow.arfGuildBadge.mouseClicks==false, "Social tooltip surfaces do not intercept row clicks")
+LFGBrowseSearchEntry_Update(socialRow)
+check(socialRow.Name.explicitWidth==160, "Repeated social updates do not progressively shrink long names")
+socialRow.DiscordIcon:Show()
+socialRow.NewPlayerFriendlyIcon:Show()
+LFGBrowseSearchEntry_Update(socialRow)
+check(socialRow.Name.explicitWidth==119 and socialRow.Level.lastPoint[2]==socialRow.DiscordIcon, "Discord and newcomer icons retain space alongside social badges")
+check(socialRow.DiscordIcon.lastPoint[2]==socialRow.arfGuildBadge, "Discord stays between badges and level")
+socialRow.arfGuildBadge.scripts.OnEnter(socialRow.arfGuildBadge)
+local socialTooltip
+for _,f in ipairs(frames) do if rawget(f,"frameName")=="AzerothRoleFinderSocialTooltip" then socialTooltip=f end end
+check(socialTooltip and socialTooltip.shown and socialTooltip.text=="Guild member", "Guild badge tooltip explains its meaning")
+socialRow.resultID=2002
+LFGBrowseSearchEntry_Init(socialRow)
+check(not socialRow.arfFriendBadge.shown and not socialRow.arfGuildBadge.shown and not socialTooltip.shown, "Recycled group row clears badges and tooltip")
+check(socialRow.DiscordIcon.lastPoint[2]==socialRow.Name and socialRow.Name.explicitWidth==159, "Recycled row restores native name width and Discord anchor")
+socialRow.resultID=2001
+socialRow.DiscordIcon:Hide()
+socialRow.NewPlayerFriendlyIcon:Hide()
+infos[2001].numBNetFriends=0
+LFGBrowseSearchEntry_Update(socialRow)
+check(not socialRow.arfFriendBadge.shown and socialRow.arfGuildBadge.shown and socialRow.Name.explicitWidth==180, "Relationship update removes friend badge while retaining guild badge")
+socialRow.arfGuildBadge.scripts.OnEnter(socialRow.arfGuildBadge)
+socialBrowse:Hide()
+check(not socialTooltip.shown, "Closing browser hides the social tooltip")
+socialRow.resultID=nil
+LFGBrowseSearchEntry_Update(socialRow)
+check(not socialRow.arfGuildBadge.shown and socialRow.Level.lastPoint[2]==socialRow.Name, "Empty recycled row restores level anchor")
+check(box.assignments==assignmentsBeforeSocial and #timers==timersBeforeSocial, "Social decorations never rebuild list or schedule polling")
+assert(loadfile(root .. "/DungeonHistory.lua"))("AzerothRoleFinder", addon)
+local historyNow=2000000000
+local history=addon.CreateDungeonHistory(nil,historyNow)
+check(history:Record("Elara Bright",289,"Scholomance",historyNow-100), "First shared dungeon is recorded")
+history:Record("Elara Bright",329,"Stratholme",historyNow-200)
+history:Record("  Elara   Bright  ",289,"Scholomance",historyNow)
+local recent=history:GetEntries("elara bright",historyNow)
+check(#recent==2 and recent[1].name=="Scholomance" and recent[1].lastSeen==historyNow, "Multiple dungeons sort newest first and repeat visits replace the previous time")
+check(not history:Record("Elara Bright",289,"Scholomance",historyNow-50), "Older observations cannot move last-seen time backwards")
+history:Record("Elara Other",289,"Scholomance",historyNow)
+check(#history:GetEntries("Elara Other",historyNow)==1, "Forever surnames distinguish players with the same first name")
+check(#addon.CreateDungeonHistory(history.data,historyNow):GetEntries("Elara Bright",historyNow)==2, "History survives restoration from saved variables")
+check(#history:GetEntries("Elara Bright",historyNow+7*86400)==0, "Seven-day retention excludes expired encounters")
+history:Prune(historyNow+7*86400)
+check(next(history.data.players)==nil, "Expired player records are removed from saved data")
+local corrupt={version=1,players={[false]=false,bad=123,other={name="Other",dungeons={bad={name="Dungeon",lastSeen=historyNow+1}}}}}
+check(next(addon.CreateDungeonHistory(corrupt,historyNow).data.players)==nil, "Malformed and future-dated saved records are discarded safely")
+local bounded=addon.CreateDungeonHistory(nil,historyNow)
+for i=1,505 do bounded:Record("Player "..i,1,"Dungeon",historyNow-i) end
+bounded:Prune(historyNow)
+local boundedCount=0
+for _ in pairs(bounded.data.players) do boundedCount=boundedCount+1 end
+check(boundedCount==500 and #bounded:GetEntries("Player 505",historyNow)==0, "History bounds keep the 500 most recent players")
+for i=1,70 do bounded:Record("Many Dungeons",i,"Dungeon "..i,historyNow-i) end
+bounded:Prune(historyNow)
+check(#bounded:GetEntries("Many Dungeons",historyNow)==64, "Per-player dungeon data has a finite bound")
+local historyCollector
+for _,f in ipairs(frames) do
+    local registered=rawget(f,"registered")
+    if registered and registered.PLAYER_LEAVING_WORLD then historyCollector=f end
+end
+check(historyCollector~=nil, "Dungeon collector exists independently of opening the LFG browser")
+local grouped,inside,instanceType=false,false,"none"
+local instanceName,instanceID="Scholomance",289
+local peers={
+    party1={name="Elara Bright",visible=true,shard=true,online=true},
+    party2={name="Mira Dawn",visible=true,shard=false,online=true},
+    party3={name="Borin Stone",visible=false,shard=true,online=true},
+    party4={name="Tharn Ash",visible=true,shard=true,online=false},
+}
+GetServerTime=function() return historyNow end
+IsInGroup=function() return grouped end
+IsInRaid=function() return false end
+GetNumGroupMembers=function() return 5 end
+IsInInstance=function() return inside,instanceType end
+GetInstanceInfo=function() return instanceName,instanceType,1,"Normal",5,false,false,instanceID end
+GetUnitName=function(unit) return unit=="player" and "Krug Silentgrave" or peers[unit] and peers[unit].name end
+UnitExists=function(unit) return peers[unit]~=nil end
+UnitIsConnected=function(unit) return peers[unit] and peers[unit].online end
+UnitIsVisible=function(unit) return peers[unit] and peers[unit].visible end
+UnitInPartyShard=function(unit) return peers[unit] and peers[unit].shard end
+AzerothRoleFinderHistory=nil
+local historyAssignments=box.assignments
+local function Collect(event,unit) historyCollector.scripts.OnEvent(historyCollector,event,unit) end
+local idleTimers=#timers
+Collect("ADDON_LOADED","AzerothRoleFinder")
+Collect("PLAYER_ENTERING_WORLD")
+check(next(AzerothRoleFinderHistory.players)==nil and #timers==idleTimers, "Solo open world does not record history or poll")
+grouped=true
+Collect("GROUP_ROSTER_UPDATE")
+check(next(AzerothRoleFinderHistory.players)==nil and #timers==idleTimers, "Quest group in an outdoor zone is not recorded")
+inside,instanceType=true,"raid"
+Collect("PLAYER_ENTERING_WORLD")
+check(#timers==idleTimers, "Raid instances do not start dungeon collection")
+instanceType="party"
+Collect("PLAYER_ENTERING_WORLD")
+check(#addon.GetDungeonHistory("Elara Bright")==1, "Visible connected party member in the same shard is recorded inside a dungeon")
+check(#addon.GetDungeonHistory("Mira Dawn")==0 and #addon.GetDungeonHistory("Borin Stone")==0 and #addon.GetDungeonHistory("Tharn Ash")==0, "Other shards, invisible units and disconnected members are excluded")
+local firstPoll=table.remove(timers)
+check(firstPoll.delay==30, "Collector uses a low-frequency check only while grouped inside a dungeon")
+peers.party2.shard=true
+historyNow=historyNow+30
+firstPoll.callback()
+check(#addon.GetDungeonHistory("Mira Dawn")==1, "A member entering later is detected without a roster change")
+local cancelledPoll=table.remove(timers)
+Collect("PLAYER_LEAVING_WORLD")
+local beforeLoading=#timers
+cancelledPoll.callback()
+check(#timers==beforeLoading, "Loading invalidates an already scheduled dungeon check")
+instanceName,instanceID="Stratholme",329
+historyNow=historyNow+100
+Collect("PLAYER_ENTERING_WORLD")
+recent=addon.GetDungeonHistory("Elara Bright")
+check(#recent==2 and recent[1].name=="Stratholme", "Same group in another dungeon produces a separate history entry")
+local exitPoll=table.remove(timers)
+grouped=false
+Collect("GROUP_ROSTER_UPDATE")
+exitPoll.callback()
+check(#timers==beforeLoading, "Leaving the group stops checks immediately")
+grouped=true
+local secret={}
+issecretvalue=function(value) return value==secret end
+peers.party1.name=secret
+UnitInPartyShard=function() return secret end
+local oldSeen=addon.GetDungeonHistory("Elara Bright")[1].lastSeen
+historyNow=historyNow+100
+Collect("GROUP_ROSTER_UPDATE")
+check(addon.GetDungeonHistory("Elara Bright")[1].lastSeen==oldSeen, "Restricted identity or shard values are skipped without comparisons or persistence")
+issecretvalue=nil
+peers.party1.name="Elara Bright"
+UnitInPartyShard=function(unit) return peers[unit] and peers[unit].shard end
+grouped=false
+Collect("GROUP_ROSTER_UPDATE")
+local historyRow=frame()
+historyRow.resultID=3001
+infos[3001]={numMembers=1,leaderName="Elara Bright"}
+historyRow.ActivityName,historyRow.Level=frame(),frame()
+historyRow.ActivityName.GetLeft=function() return 10 end
+historyRow.ActivityName.SetWidth=function(self,width) self.explicitWidth=width end
+historyRow.ActivityName.GetWidth=function(self) return self.explicitWidth and self.explicitWidth>0 and self.explicitWidth or 240 end
+historyRow.GetRight=function() return 430 end
+historyRow.DataDisplay={Solo={RolesText=frame()}}
+historyRow.DataDisplay.Solo.RolesText.GetLeft=function() return 210 end
+historyRow.Level:SetPoint("BOTTOMLEFT",socialRow.Name,"BOTTOMRIGHT",4,0)
+local nativeLevelAnchor=historyRow.Level.lastPoint
+local historyBrowse=frame()
+historyBrowse.ScrollBox=frame()
+historyBrowse.ScrollBox.ForEachFrame=function(_,callback) callback(historyRow) end
+addon.SetupDungeonHistory(historyBrowse)
+check(historyRow.arfHistoryBadge.shown and historyRow.arfHistoryBadge.lastPoint[2]==historyRow.ActivityName, "History clock is placed after activity text on the second line")
+check(historyRow.ActivityName.explicitWidth==174 and historyRow.Level.lastPoint==nativeLevelAnchor, "Long dungeon text reserves clock space before roles without touching the level")
+check(historyRow.arfHistoryBadge.mouseClicks==false, "History hover never intercepts player selection or invites")
+function methods:AddDoubleLine(left,right)
+    self.doubleLines=rawget(self,"doubleLines") or {}
+    self.doubleLines[#self.doubleLines+1]={left,right}
+end
+historyRow.arfHistoryBadge.scripts.OnEnter(historyRow.arfHistoryBadge)
+local historyTooltip
+for _,f in ipairs(frames) do if rawget(f,"frameName")=="AzerothRoleFinderHistoryTooltip" then historyTooltip=f end end
+check(historyTooltip and historyTooltip.shown and historyTooltip.text=="Recently grouped", "Clock hover explains recently grouped history")
+check(#historyTooltip.doubleLines==2 and historyTooltip.doubleLines[1][1]=="Stratholme", "Tooltip lists several shared dungeons with newest first")
+infos[3002]={numMembers=5,leaderName="Elara Bright"}
+historyRow.resultID=3002
+LFGBrowseSearchEntry_Init(historyRow)
+check(not historyRow.arfHistoryBadge.shown and not historyTooltip.shown and historyRow.ActivityName.explicitWidth==0, "Recycled group row clears history and restores activity width")
+historyRow.resultID=3001
+infos[3001].hasSelf=true
+LFGBrowseSearchEntry_Update(historyRow)
+check(not historyRow.arfHistoryBadge.shown, "Own listing never displays a shared history badge")
+infos[3001].hasSelf=false
+LFGBrowseSearchEntry_Update(historyRow)
+historyRow.arfHistoryBadge.scripts.OnEnter(historyRow.arfHistoryBadge)
+historyBrowse:Hide()
+check(not historyTooltip.shown, "Closing LFG hides the history tooltip")
+historyBrowse:Show()
+historyNow=historyNow+7*86400
+LFGBrowseSearchEntry_Update(historyRow)
+check(not historyRow.arfHistoryBadge.shown, "Expired seven-day history removes the clock")
+check(box.assignments==historyAssignments, "History collection and decoration never replace the LFG data provider")
+date,time=os.date,os.time
+local noon=time({year=2026,month=12,day=8,hour=12})
+check(addon.DungeonHistoryAge(noon,noon)=="Today" and addon.DungeonHistoryAge(noon-86400,noon)=="Yesterday" and addon.DungeonHistoryAge(noon-3*86400,noon)=="3 days ago", "History labels use readable calendar days")
+-- Demo data is a display overlay, never a fake LFG result or saved visit.
+local function HistoryFingerprint()
+    local entries={}
+    for name,p in pairs(AzerothRoleFinderHistory.players) do
+        for id,entry in pairs(p.dungeons) do
+            entries[#entries+1]=name.."|"..id.."|"..entry.name.."|"..entry.lastSeen
+        end
+    end
+    table.sort(entries)
+    return table.concat(entries,"\n")
+end
+local beforeDemoHistory=HistoryFingerprint()
+local beforeDemoFilters=ForeverLFGFiltersSession
+local beforeDemoAssignments,beforeDemoScroll,beforeDemoTimers=box.assignments,box.percentage,#timers
+infos[4001]={numMembers=1,leaderName="Demo Player",numCharFriends=0,numGuildMates=0}
+infos[4002]={numMembers=1,leaderName="Another Player"}
+infos[4003]={numMembers=1,leaderName="Real Friend",numCharFriends=1,numGuildMates=0}
+infos[4004]={numMembers=1,leaderName="Fourth Player"}
+infos[4005]={numMembers=5,leaderName="Demo Group",numCharFriends=2}
+infos[4006]={numMembers=1,leaderName="Own Listing",hasSelf=true}
+socialRow.resultID,historyRow.resultID=4001,4001
+socialBrowse:Show()
+historyBrowse:Show()
+SlashCmdList.FOREVERLFGFILTERS("demo")
+check(addon.demoMode and socialRow.arfFriendBadge.shown and socialRow.arfGuildBadge.shown, "Demo command shows both social icons on the first visible player")
+local demoTitle
+for _,f in ipairs(frames) do
+    if type(rawget(f,"text"))=="string" and f.text:match("Azeroth RoleFinder.*%[DEMO%]") then demoTitle=f end
+end
+check(demoTitle~=nil, "Filter header visibly identifies demo mode")
+check(historyRow.arfHistoryBadge.shown and #addon.GetDemoDungeonHistory(4001,historyNow)==3, "Demo history clock works without a real dungeon visit")
+check(#addon.GetDungeonHistory("Demo Player")==0, "Real history API remains free of demo records")
+socialRow.arfGuildBadge.scripts.OnEnter(socialRow.arfGuildBadge)
+check(socialTooltip.text=="Guild member [DEMO]", "Social tooltip identifies example relationship data")
+historyTooltip.doubleLines={}
+historyRow.arfHistoryBadge.scripts.OnEnter(historyRow.arfHistoryBadge)
+check(historyTooltip.text=="Recently grouped [DEMO]" and #historyTooltip.doubleLines==3, "History tooltip identifies demo and shows the example dungeons")
+local case2,case3,case4=addon.GetDemoCase(4002),addon.GetDemoCase(4003),addon.GetDemoCase(4004)
+check(case2.friend and not case2.guild and not case3.friend and case3.guild and not case4.friend and not case4.guild, "Demo includes friend-only, guild-only and unmarked players")
+check(addon.GetDemoCase(4001)==addon.GetDemoCase(4001), "Demo pattern is stable across repeated row updates")
+check(addon.GetDemoCase(4005)==nil and addon.GetDemoCase(4006)==nil, "Demo never labels groups or own listings")
+function methods:AddLine(text)
+    self.notes=rawget(self,"notes") or {}
+    self.notes[#self.notes+1]=text
+end
+historyRow.resultID=4002
+addon.RefreshDungeonHistoryRows()
+historyTooltip.doubleLines,historyTooltip.notes={},{}
+historyRow.arfHistoryBadge.scripts.OnEnter(historyRow.arfHistoryBadge)
+check(#historyTooltip.doubleLines==8, "Demo overflow renders only the eight most recent dungeons")
+local overflowNote=false
+for _,note in ipairs(historyTooltip.notes) do if note=="2 more dungeons in the last 7 days" then overflowNote=true end end
+check(overflowNote, "Demo exercises the additional-dungeon count")
+check(HistoryFingerprint()==beforeDemoHistory and ForeverLFGFiltersSession==beforeDemoFilters and ForeverLFGFiltersSession.demoMode==nil, "Demo does not change saved history or persist into filter settings")
+check(infos[4001].numCharFriends==0 and infos[4001].numGuildMates==0 and infos[4001].leaderName=="Demo Player", "Demo does not modify native player result data")
+check(box.assignments==beforeDemoAssignments and box.percentage==beforeDemoScroll and #timers==beforeDemoTimers, "Demo never rebuilds results, scrolls the list or schedules background work")
+SlashCmdList.FOREVERLFGFILTERS("demo off")
+check(not addon.demoMode and not socialRow.arfFriendBadge.shown and not socialRow.arfGuildBadge.shown and not historyRow.arfHistoryBadge.shown, "Demo off immediately restores real empty indicators")
+check(not socialTooltip.shown and not historyTooltip.shown and demoTitle.text=="Azeroth RoleFinder", "Leaving demo hides its tooltips and restores the title")
+check(socialRow.Name.explicitWidth==200 and socialRow.Level.lastPoint[2]==socialRow.Name and historyRow.ActivityName.explicitWidth==0, "Leaving demo restores original name, level and activity spacing")
+socialRow.resultID=4003
+addon.RefreshSocialRows()
+check(socialRow.arfFriendBadge.shown and not socialRow.arfGuildBadge.shown and not socialRow.arfFriendBadge.isDemo, "Real friendship remains visible after exiting demo")
+SlashCmdList.FOREVERLFGFILTERS("demo on")
+SlashCmdList.FOREVERLFGFILTERS("demo invalid")
+check(addon.demoMode, "Explicit demo on works and invalid arguments do not change mode")
+SlashCmdList.FOREVERLFGFILTERS("demo")
+check(not addon.demoMode and addon.GetDemoDungeonHistory(4001,historyNow)==nil, "Repeating demo command exits and restores real history lookup")
+check(HistoryFingerprint()==beforeDemoHistory, "Exiting and re-entering demo never leaves saved sample data")
 print(string.format("PASS: %d checks (filter, session, Blizzard integration harness)", checks))

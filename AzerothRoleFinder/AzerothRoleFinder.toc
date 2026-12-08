@@ -5,10 +5,12 @@
 ## Author: Krug
 ## Version: 0.3.19
 ## AllowLoadGameType: camelot
-## SavedVariablesPerCharacter: ForeverLFGFiltersSession
+## SavedVariablesPerCharacter: ForeverLFGFiltersSession, AzerothRoleFinderHistory
 
 Filter.lua
 NewMatches.lua
 RefreshAge.lua
 PlayerArea.lua
+PlayerSocial.lua
+DungeonHistory.lua
 Main.lua
