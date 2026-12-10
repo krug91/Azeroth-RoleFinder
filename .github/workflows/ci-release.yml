@@ -34,12 +34,24 @@ jobs:
         run: find AzerothRoleFinder tests -name '*.lua' -print0 | xargs -0 -r -n1 luac5.1 -p
       - name: Run regression suite
         run: lua5.1 tests/test.lua
+      - name: Plan package validation
+        id: package_plan
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == refs/heads/* ]] && [[ -n "$(git tag --points-at HEAD)" ]]; then
+            echo 'build=false' >> "$GITHUB_OUTPUT"
+            echo '::notice::Tagged branch commit: package validation runs in the tag workflow.'
+          else
+            echo 'build=true' >> "$GITHUB_OUTPUT"
+          fi
       - name: Build package without publishing
+        if: steps.package_plan.outputs.build == 'true'
         uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
         with:
           args: -d -l -u -p 1861019 -g 1.60.1
           pandoc: 'false'
       - name: Validate and test packaged addon
+        if: steps.package_plan.outputs.build == 'true'
         run: python3 .github/scripts/check_package.py --archive .release/*.zip
 
   release:
