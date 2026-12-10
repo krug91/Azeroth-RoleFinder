@@ -1,3 +1,26 @@
+Azeroth RoleFinder 1.1.0
+
+New features
+- Favorite activities: save selected dungeons or raids per character. Check or uncheck favorites to apply them immediately; clearing the last activity searches the whole current category. Saved favorites remain available across logins.
+- Quick Whisper for Players and Groups, with review by default and optional immediate sending on envelope click. Keep separate message templates, Simple/Friendly/Short suggestions and live previews; one Save stores both tabs. Groups supports activity/role placeholders; Players uses plain text.
+- Show a confirmed-sent indicator for ten minutes. Remember only messages explicitly sent through Quick Whisper, in memory; personal and incoming whispers are not recorded.
+- An eight-step first-use tour highlights the controls, explains the editor's location and demonstrates both Quick Whisper tabs with temporary examples. Replay from the addon gear.
+- Collapse the filter card without disabling filters. Pause/Resume Players and Groups independently while retaining selections. A collapsed funnel indicates selected filters and paused state.
+- Exclude groups containing your own class using the compact icon beside Needs; incomplete member data cannot satisfy the exclusion.
+
+Improvements and fixes
+- Extend NEW highlights to groups and show new matches first within native categories, preserving self-listing positions, original result IDs and pixel scroll offset.
+- Keep rows in place when NEW is dismissed or expires. Confirmed Quick Whisper recipients stay acknowledged across refreshes and result-ID changes while their sent marker is active.
+- Add complete filter-summary tooltips and contextual guidance when filters hide all listings.
+- Move shared display options and whisper settings into the addon gear menu. Improve header spacing and Favorites button alignment.
+- Keep Favorites unavailable when restricted by Blizzard's current availability/level settings; retain them for later and allow removal. Support multiple saved selections, native selections outside favorites, and one active category.
+- Expand /arf status with bounded blocked/forbidden-action diagnostics and native-profiler filter timings, without additional polling or a global error-handler override.
+
+Upgrade and validation
+- Close WoW completely before replacing the addon folder when upgrading from 1.0.0.
+- 590 offline regression checks pass, including tests against Blizzard list/activity-selection functions and the extracted ZIP. In-game behavior still depends on the client.
+- The reported intermittent Search() blocked-action issue remains under investigation; /arf status now captures native attribution and context.
+
 Azeroth RoleFinder 1.0.0
 
 New features

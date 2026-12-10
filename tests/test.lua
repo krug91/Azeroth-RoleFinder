@@ -1,6 +1,10 @@
 local root = arg[1] or "AzerothRoleFinder"
 local addon = {}
 assert(loadfile(root .. "/Filter.lua"))("AzerothRoleFinder", addon)
+assert(loadfile(root .. "/QuickWhisper.lua"))("AzerothRoleFinder", addon)
+assert(loadfile(root .. "/WhisperUI.lua"))("AzerothRoleFinder", addon)
+assert(loadfile(root .. "/FavoriteActivities.lua"))("AzerothRoleFinder", addon)
+assert(loadfile(root .. "/Onboarding.lua"))("AzerothRoleFinder", addon)
 local checks = 0
 local function check(value, message)
     checks = checks + 1
@@ -59,11 +63,41 @@ local function frame()
     frames[#frames + 1] = f
     return f
 end
+function methods:SetSize(w,h) self.width,self.height=w,h end
+function methods:SetAtlas(atlas) self.atlas=atlas end
+function methods:RegisterCallback(event, callback, owner)
+    self.callbacks=rawget(self,"callbacks") or {}
+    self.callbacks[event]=function(...) callback(owner,...) end
+end
+function methods:SetupMenu(callback)
+    local menu={entries={}}
+    function menu:SetScrollMode(height) self.scrollHeight=height end
+    function menu:CreateTitle(text) self.entries[#self.entries+1]={title=text} end
+    function menu:CreateDivider() self.entries[#self.entries+1]={divider=true} end
+    function menu:CreateButton(text,callback)
+        local option={text=text,callback=callback}
+        self.entries[#self.entries+1]=option
+        return option
+    end
+    function menu:CreateCheckbox(text,isSelected,toggle)
+        local option={text=text,isSelected=isSelected,toggle=toggle}
+        function option:SetTooltip(tooltip) self.tooltip=tooltip end
+        self.entries[#self.entries+1]=option
+        return option
+    end
+    callback(self,menu)
+    self.menu=menu
+end
 function methods:SetScript(event, callback) self.scripts[event] = callback end
 function methods:RegisterEvent(event)
     self.registered=rawget(self,"registered") or {}
     self.registered[event]=true
 end
+function methods:UnregisterEvent(event)
+    if rawget(self,"registered") then self.registered[event]=nil end
+end
+function methods:SetEnabled(value) self.enabled=value end
+function methods:Insert(text) self:SetText((self:GetText() or "")..text) end
 function methods:SetMouseClickEnabled(value) self.mouseClicks=value end
 function methods:HookScript(event, callback)
     local original = self.scripts[event]
@@ -109,7 +143,10 @@ function methods:SetDataProvider(provider)
     -- Simulate the view's retained-scroll/animation adjustment on reassignment.
     self.percentage = 0.8
 end
-CreateFrame = function(_, name, parent) local f = frame(); f.parent = parent; f.frameName=name; return f end
+CreateFrame = function(_, name, parent, template)
+    local f = frame(); f.parent = parent; f.frameName=name
+    return f
+end
 local hooks = {}
 hooksecurefunc = function(object, method, callback)
     if type(object) == "string" then callback, method, object = method, object, _G end
@@ -153,6 +190,30 @@ LFGBrowseFrame.ScrollBox.AnchorOffsetLeft = 7
 LFGBrowseFrame.ScrollBox.AnchorOffsetRight = -6
 LFGBrowseFrame.ScrollBox.AnchorOffsetBottom = 40
 LFGBrowseFrame.ScrollBox.ScrollBarWidth = 16
+LFGBrowseFrame.CategoryDropdown=frame()
+LFGBrowseFrame.CategoryDropdown.selectedCategoryID=0
+function LFGBrowseFrame.CategoryDropdown:GetValue() return self.selectedCategoryID end
+function LFGBrowseFrame.CategoryDropdown:SetValue(value) self.selectedCategoryID=value end
+LFGBrowseFrame.ActivityDropdown=frame()
+LFGBrowseFrame.ActivityDropdown.selectedValues={}
+function LFGBrowseFrame.ActivityDropdown:UpdateHeader() end
+function LFGBrowseFrame.ActivityDropdown:ValueReset() self.selectedValues={}; self:UpdateHeader() end
+function LFGBrowseFrame.ActivityDropdown:ValueSetSelected(id, selected)
+    if selected then self.selectedValues[#self.selectedValues+1]=id end
+    self:UpdateHeader()
+end
+LFGBrowseFrame.RefreshButton=frame()
+C_LFGList.GetActivityInfoTable=function() return nil end
+C_LFGList.GetLfgCategoryInfo=function() return nil end
+LFGUtil_GetFilteredActivities=function() return {} end
+LFGBrowse_DoSearch=function() LFGBrowseFrame.arfSearchCalls=(LFGBrowseFrame.arfSearchCalls or 0)+1 end
+function LFGBrowseFrame:SetSelectedSearchActivities(ids)
+    self.ActivityDropdown:ValueReset()
+    local info=C_LFGList.GetActivityInfoTable(ids[1])
+    if info then self.CategoryDropdown:SetValue(info.categoryID) end
+    for _,id in ipairs(ids) do self.ActivityDropdown:ValueSetSelected(id,true) end
+    LFGBrowse_DoSearch()
+end
 LFGBrowseFrame.ScrollBar = frame()
 LFGBrowseFrame.BackgroundArt = frame()
 LFGBrowseFrame.NoResultsFound = frame()
@@ -167,6 +228,8 @@ LFGBrowseFrame.UpdateResults = function(self)
     self.ScrollBox:SetDataProvider(provider())
     self.NoResultsFound:SetShown(false)
 end
+LFGBrowseUtil_SortSearchResults = noop
+LFGBrowseFrame.UpdateResultList = function(self) LFGBrowseUtil_SortSearchResults(self.results); self:UpdateResults() end
 if arg[2] then
     local sourceFile = assert(io.open(arg[2], "r"))
     local source = sourceFile:read("*a")
@@ -175,11 +238,24 @@ if arg[2] then
     LFGBrowseMixin = {}
     assert(loadstring(body))()
     LFGBrowseFrame.UpdateResults = LFGBrowseMixin.UpdateResults
+    local selectionBody=assert(source:match("(function LFGBrowseMixin:SetSelectedSearchActivities%(activityIDs%)%s.-)\nfunction LFGBrowseMixin:ValidateSelection"), "Blizzard activity selection function not found")
+    assert(loadstring(selectionBody))()
+    LFGBrowseFrame.SetSelectedSearchActivities=LFGBrowseMixin.SetSelectedSearchActivities
+    local refreshBody=assert(source:match("(function LFGBrowseMixin:UpdateResultList%(%)%s.-)\nfunction LFGBrowseMixin:UpdateResults"), "Blizzard refresh function not found")
+    assert(loadstring(refreshBody))()
+    C_LFGList.GetFilteredSearchResults=function() return #LFGBrowseFrame.results,LFGBrowseFrame.results end
+    LFGBrowseFrame.UpdateResultList=LFGBrowseMixin.UpdateResultList
 end
-LFGBrowseFrame.UpdateResultList = function(self) self:UpdateResults() end
+local profileTicks=0
+debugprofilestop=function() profileTicks=profileTicks+0.5; return profileTicks end
 local eventsIndex = #frames + 1
 assert(loadfile(root .. "/Main.lua"))("AzerothRoleFinder", addon)
 local events = frames[eventsIndex]
+local emptyHelp
+for _,f in ipairs(frames) do
+    if rawget(f,"isFilterEmptyState") then emptyHelp=f end
+end
+
 events.scripts.OnEvent(events, "PLAYER_ENTERING_WORLD", true, false)
 check(LFGParentFrame.height == 733, "Browse grows by filter panel height")
 local function click(kind, key)
@@ -222,7 +298,7 @@ click("classes", "MAGE")
 check(#LFGBrowseFrame.ScrollBox.provider.nodes == 0, "No matching Players does not display unrelated Groups")
 LFGBrowseFrame.results = {1, 2, 3}
 LFGBrowseFrame:UpdateResultList()
-check(LFGBrowseFrame.NoResultsFound.shown, "Empty filtered result has message")
+check(emptyHelp.shown and not LFGBrowseFrame.NoResultsFound.shown, "Empty filtered result shows helpful guidance instead of the native empty label")
 SlashCmdList.FOREVERLFGFILTERS("reset")
 check(not addon.IsActive(ForeverLFGFiltersSession), "Reset clears class and role filters")
 for id = 10, 49 do
@@ -307,11 +383,16 @@ hunterButton.scripts.OnClick(hunterButton, "LeftButton")
 check(ForeverLFGFiltersSession.classes.HUNTER and not ForeverLFGFiltersSession.excluded.HUNTER, "Left click switches exclusion to inclusion")
 SlashCmdList.FOREVERLFGFILTERS("reset")
 infos[1].generalPlaystyle, infos[2].generalPlaystyle = 2, 3
-local styleButton, compactCheck, newCheck
+local styleButton, compactOption, newOption, settingsControl
 for _, f in ipairs(frames) do
     if rawget(f, "styleID") == 2 then styleButton=f end
-    if rawget(f, "settingKey") == "compact" then compactCheck=f end
-    if rawget(f, "settingKey") == "newMatches" then newCheck=f end
+    if rawget(f,"isSettingsButton") then
+        settingsControl=f
+        for _,option in ipairs(f.menu.entries) do
+            if option.text=="Compact" then compactOption=option end
+            if option.text=="New matches" then newOption=option end
+        end
+    end
 end
 styleButton.scripts.OnClick(styleButton)
 check(ForeverLFGFiltersSession.styles[2] and #box.provider.nodes[1].nodes == 1, "Style button filters live provider")
@@ -319,14 +400,12 @@ local disclosure
 for _, f in ipairs(frames) do if rawget(f, "isStyleDisclosure") then disclosure=f end end
 check(not styleButton.shown and disclosure.text:find("(1)", 1, true), "Collapsed Styles display active count")
 disclosure.scripts.OnClick(disclosure)
-check(styleButton.shown and LFGParentFrame.height == 783, "Expanding Styles reveals choices and grows window")
+check(styleButton.shown and LFGParentFrame.height == 759, "Expanding Styles reveals choices and grows window")
 disclosure.scripts.OnClick(disclosure)
 check(not styleButton.shown and ForeverLFGFiltersSession.styles[2] and LFGParentFrame.height == 733, "Collapsing keeps style filter active and reclaims height")
-compactCheck:SetChecked(true)
-compactCheck.scripts.OnClick(compactCheck)
+compactOption.toggle()
 check(ForeverLFGFiltersSession.compact and math.abs(LFGParentFrame.height - (535 + 198*0.85)) < .01, "Compact checkbox shrinks filter area and window")
-newCheck:SetChecked(false)
-newCheck.scripts.OnClick(newCheck)
+newOption.toggle()
 check(not ForeverLFGFiltersSession.newMatches, "New matches checkbox stores disabled state")
 SlashCmdList.FOREVERLFGFILTERS("reset")
 assert(loadfile(root .. "/NewMatches.lua"))("AzerothRoleFinder", addon)
@@ -354,8 +433,8 @@ row.arfNewBadge = false
 row.resultID = 1
 box.ForEachFrame = function(_, callback) callback(row) end
 LFGBrowseFrame.results = {1}
-LFGBrowseFrame.ActivityDropdown = {selectedValues={1}}
-LFGBrowseFrame.CategoryDropdown = {GetValue=function() return 2 end}
+LFGBrowseFrame.ActivityDropdown.selectedValues={1}
+LFGBrowseFrame.CategoryDropdown:SetValue(2)
 local markerState = addon.NewState()
 addon.SetupNewMatches(LFGBrowseFrame, function() return markerState end)
 check(not row.arfNewBadge.shown, "Baseline row rendered without badge")
@@ -938,7 +1017,7 @@ local function Switch(mode) tabs[mode].scripts.OnClick(tabs[mode]) end
 box:SetScrollPercentage(0)
 Switch("groups")
 check(ForeverLFGFiltersSession.mode=="groups" and #box.provider.nodes==1 and #box.provider.nodes[1].nodes==4, "Groups selector immediately filters cached results to Groups")
-check(not hunterButton.shown and not newCheck.shown and roleButtons.HEALER.shown, "Groups hides class and NEW controls while retaining role icons")
+check(not hunterButton.shown and settingsControl.shown and roleButtons.HEALER.shown, "Groups hides class choices while retaining role icons and shared settings gear")
 check(LFGParentFrame.height==698 and box.percentage==0, "Groups reclaims class-row height without scrolling down")
 check(ForeverLFGFiltersSession.classes.PRIEST and ForeverLFGFiltersSession.roles.HEALER and not next(ForeverLFGFiltersSession.groupFilters.roles), "Switching modes preserves player choices without applying them to groups")
 click("roles","HEALER")
@@ -949,16 +1028,16 @@ check(ForeverLFGFiltersSession.groupFilters.styles[2] and not ForeverLFGFiltersS
 roleButtons.HEALER.scripts.OnEnter(roleButtons.HEALER)
 check(GameTooltip.text=="Groups with room for Healer", "Groups role tooltip explains open-position semantics")
 disclosure.scripts.OnClick(disclosure)
-check(ForeverLFGFiltersSession.groupFilters.stylesExpanded and styleButton.shown and LFGParentFrame.height==748, "Group Styles expands within its own layout")
+check(ForeverLFGFiltersSession.groupFilters.stylesExpanded and styleButton.shown and LFGParentFrame.height==724, "Group Styles expands within its own layout")
 Switch("players")
-check(hunterButton.shown and newCheck.shown and LFGParentFrame.height==733 and not styleButton.shown, "Players restores class icons, NEW toggle and previous collapsed layout")
+check(hunterButton.shown and settingsControl.shown and LFGParentFrame.height==733 and not styleButton.shown, "Players restores class icons and previous collapsed layout with settings in the gear")
 check(#box.provider.nodes[1].nodes==1 and box.provider.nodes[1].nodes[1].data.resultID==2, "Returning to Players restores the Priest/Healer result")
 Switch("groups")
 check(styleButton.shown and ForeverLFGFiltersSession.groupFilters.roles.HEALER, "Returning to Groups restores its role/style selections and expansion")
 openSlots[7001].HEALER_REMAINING=0
 events.scripts.OnEvent(events,"LFG_LIST_SEARCH_RESULT_UPDATED",7001)
 flushTimers()
-check(#box.provider.nodes==0 and LFGBrowseFrame.NoResultsFound.text=="No groups match these filters.", "A group filling its healer slot disappears on the native update event")
+check(#box.provider.nodes==0 and emptyHelp.shown and emptyHelp.title.text=="No groups match your filters.", "A group filling its healer slot disappears and shows filter guidance on the native update event")
 openSlots[7001].HEALER_REMAINING=1
 events.scripts.OnEvent(events,"LFG_LIST_SEARCH_RESULT_UPDATED",7001)
 flushTimers()
@@ -971,4 +1050,566 @@ SlashCmdList.FOREVERLFGFILTERS("reset")
 check(ForeverLFGFiltersSession.mode=="groups" and #box.provider.nodes[1].nodes==4 and not styleButton.shown, "Reset clears only the current Groups filters and expansion")
 Switch("players")
 check(ForeverLFGFiltersSession.classes.PRIEST and ForeverLFGFiltersSession.roles.HEALER, "Group reset does not erase the player's saved filter choices")
+-- Optional group class exclusion uses every listed member, including non-leaders.
+local classState=addon.NewState()
+classState.mode="groups"
+classState.groupFilters.excludeMyClass=true
+local groupPlayers={
+    [7001]={player("WARRIOR"),player("PRIEST"),player("MAGE"),player("PALADIN")},
+    [7002]={player("WARRIOR"),player("ROGUE"),player("SHAMAN")},
+    [7003]={player("MAGE"),player("DRUID")},
+    [7004]={player("MAGE"),player("PRIEST")}, -- Third member is not yet available.
+}
+local classReads=0
+local function listingPlayer(id,index)
+    classReads=classReads+1
+    return groupPlayers[id] and groupPlayers[id][index]
+end
+local classRows,_,classTotal,_,classCounts=addon.FilterResults(groupResults,classState,groupInfo,listingPlayer,memberInfo,"ROGUE")
+check(#classRows==2 and classRows[1].resultID==7001 and classRows[2].resultID==7003 and classTotal==4,
+    "Without my class checks non-leader members, excludes unknown rosters and preserves source order")
+check(classCounts.TANK==0 and classCounts.HEALER==1 and classCounts.DAMAGER==1,
+    "Group role counters respect the class exclusion independently of needed-role selection")
+classState.groupFilters.roles.HEALER=true
+classRows=addon.FilterResults(groupResults,classState,groupInfo,listingPlayer,memberInfo,"ROGUE")
+check(#classRows==1 and classRows[1].resultID==7001, "Class exclusion combines with open-role filtering")
+classState.groupFilters.styles[3]=true
+classRows=addon.FilterResults(groupResults,classState,groupInfo,listingPlayer,memberInfo,"ROGUE")
+check(#classRows==0, "Class exclusion, playstyle and needed role combine with AND")
+classState.groupFilters.roles={}
+classRows=addon.FilterResults(groupResults,classState,groupInfo,listingPlayer,memberInfo,"ROGUE")
+check(#classRows==1 and classRows[1].resultID==7003, "Class exclusion works with no role selected")
+check(not addon.GroupClassMatches(groupInfos[7001],classState,7001,listingPlayer,nil),
+    "An unknown local player class does not silently bypass the class filter")
+check(not addon.GroupClassMatches(groupInfos[7001],classState,7001,nil,"ROGUE"),
+    "Unavailable member API does not claim that a group has no matching class")
+groupPlayers[7003][2].classFilename="UNKNOWN"
+check(not addon.GroupClassMatches(groupInfos[7003],classState,7003,listingPlayer,"ROGUE"),
+    "Unrecognized member class data remains unknown")
+groupPlayers[7003][2].classFilename="DRUID"
+check(not addon.GroupClassMatches(groupInfos[7001],classState,7001,listingPlayer,"WARRIOR"),
+    "The group leader is included in class checks")
+local restoredClass=addon.RestoreState(classState,true)
+check(restoredClass.groupFilters.excludeMyClass and addon.IsActive(restoredClass), "Reload preserves the group class icon")
+check(not addon.RestoreState(classState,false).groupFilters.excludeMyClass, "Fresh login clears the group class icon")
+check(not addon.RestoreState({groupFilters={excludeMyClass="true"}},true).groupFilters.excludeMyClass,
+    "Malformed saved class setting is not enabled")
+check(not addon.ResetView(restoredClass).groupFilters.excludeMyClass, "Groups Reset also clears class exclusion")
+classState.groupFilters.excludeMyClass=false
+classState.groupFilters.styles={}
+local readsBeforeOff=classReads
+classRows=addon.FilterResults(groupResults,classState,groupInfo,listingPlayer,memberInfo,"ROGUE")
+check(#classRows==4 and classReads==readsBeforeOff, "Disabling class exclusion restores unknown groups without any member reads")
+classState.mode="players"
+classState.groupFilters.excludeMyClass=true
+classRows=addon.FilterResults({1,2,3},classState,getInfo,getPlayer,memberInfo,"ROGUE")
+check(#classRows==3, "Group class exclusion never changes Players results")
+
+-- Exercise the real controls and native member-update path with a stable size/scroll.
+UnitClass=function() return "Rogue","ROGUE",4 end
+C_LFGList.GetSearchResultPlayerInfo=function(id,index)
+    if groupInfos[id] then return listingPlayer(id,index) end
+    return getPlayer(id,index)
+end
+Switch("groups")
+local noClassCheck
+for _,f in ipairs(frames) do
+    if rawget(f,"settingKey")=="excludeMyClass" then noClassCheck=f end
+end
+check(noClassCheck and noClassCheck.shown and not noClassCheck.excluded.shown, "Class icon is visible only in Groups and defaults off")
+local classHeight=LFGParentFrame.height
+box:SetScrollPercentage(0)
+noClassCheck.scripts.OnClick(noClassCheck)
+check(ForeverLFGFiltersSession.groupFilters.excludeMyClass and #box.provider.nodes[1].nodes==2,
+    "Class icon immediately filters existing group results")
+check(LFGParentFrame.height==classHeight and box.percentage==0,
+    "Class icon adds no window height and does not scroll the list")
+noClassCheck.scripts.OnEnter(noClassCheck)
+check(GameTooltip.text=="Exclude my class — ROGUE", "Class icon provides an explanatory hover tooltip")
+click("roles","HEALER")
+check(#box.provider.nodes[1].nodes==1 and box.provider.nodes[1].nodes[1].data.resultID==7001,
+    "Class icon combines with the existing Needs controls")
+groupPlayers[7001][4].classFilename="ROGUE"
+for _=1,20 do events.scripts.OnEvent(events,"LFG_LIST_SEARCH_RESULT_UPDATED",7001) end
+flushTimers()
+check(#box.provider.nodes==0, "A non-leader changing to the local class removes a group even when member count is unchanged")
+groupPlayers[7001][4].classFilename="PALADIN"
+events.scripts.OnEvent(events,"LFG_LIST_SEARCH_RESULT_UPDATED",7001)
+flushTimers()
+check(#box.provider.nodes[1].nodes==1, "The group returns on its native update when the matching class leaves")
+local assignmentsBeforeClassBurst=box.assignments
+local readsBeforeClassBurst=classReads
+for _=1,20 do events.scripts.OnEvent(events,"LFG_LIST_SEARCH_RESULT_UPDATED",7001) end
+flushTimers()
+check(box.assignments==assignmentsBeforeClassBurst and classReads==readsBeforeClassBurst+4,
+    "Unchanged class-update bursts inspect one roster once without rebuilding the list")
+Switch("players")
+check(not noClassCheck.shown and ForeverLFGFiltersSession.groupFilters.excludeMyClass,
+    "Players hides the class icon and retains its separate group setting")
+SlashCmdList.FOREVERLFGFILTERS("reset")
+check(ForeverLFGFiltersSession.groupFilters.excludeMyClass, "Reset in Players preserves the group class setting")
+Switch("groups")
+check(noClassCheck.excluded.shown, "Returning to Groups restores the active class icon")
+SlashCmdList.FOREVERLFGFILTERS("reset")
+check(not noClassCheck.excluded.shown and not ForeverLFGFiltersSession.groupFilters.excludeMyClass and #box.provider.nodes[1].nodes==4,
+    "Reset in Groups clears the class icon and restores all groups")
+
+-- Compact class control and native shared settings menu.
+check(noClassCheck.width==30 and noClassCheck.height==30 and noClassCheck.lastPoint[4]==285
+    and noClassCheck.lastPoint[5]==roleButtons.HEALER.lastPoint[5],
+    "Class control is a 30px square after the role counters on the Needs row")
+check(noClassCheck.icon.atlas=="groupfinder-icon-class-rogue", "Class control uses the local character's class atlas")
+check(settingsControl and settingsControl.menu.entries[1].title=="Current mode" and newOption and compactOption,
+    "Native gear menu contains shared New matches and Compact choices")
+check(newOption.tooltip and compactOption.tooltip, "Both display settings explain their effect on hover")
+local displayAssignments=box.assignments
+local priorNew=ForeverLFGFiltersSession.newMatches
+newOption.toggle()
+check(newOption.isSelected()==not priorNew and box.assignments==displayAssignments,
+    "Shared NEW setting toggles through the menu without rebuilding results")
+Switch("players")
+check(newOption.isSelected()==not priorNew, "The same NEW menu choice applies when switching back to Players")
+newOption.toggle()
+Switch("groups")
+noClassCheck.scripts.OnClick(noClassCheck)
+check(noClassCheck.excluded.shown and ForeverLFGFiltersSession.groupFilters.excludeMyClass,
+    "Clicking the compact icon enables the exclusion and red X")
+noClassCheck.scripts.OnClick(noClassCheck)
+check(not noClassCheck.excluded.shown and not ForeverLFGFiltersSession.groupFilters.excludeMyClass,
+    "Clicking the icon again removes the exclusion and red X")
+local compactHeight=LFGParentFrame.height
+compactOption.toggle()
+check(math.abs(LFGParentFrame.height-(535+(compactHeight-535)*0.85))<0.01,
+    "Shared Compact menu option shrinks the Groups layout")
+compactOption.toggle()
+
+-- NEW in Groups uses the same expiry/click/hover tracker and honors group filters.
+local groupMarkerState=addon.NewState()
+groupMarkerState.mode="groups"
+groupMarkerState.groupFilters.roles.HEALER=true
+groupMarkerState.groupFilters.excludeMyClass=true
+local groupBrowse,groupBox,groupRow=frame(),frame(),frame()
+groupRow.arfNewBadge=false
+groupRow.resultID=7001
+groupBrowse.searching,groupBrowse.searchFailed=false,false
+groupBrowse.ScrollBox=groupBox
+groupBox.ForEachFrame=function(_,callback) callback(groupRow) end
+groupBrowse.UpdateResultList=function(self) LFGBrowseUtil_SortSearchResults(self.results) end
+groupBrowse.CategoryDropdown={GetValue=function() return 2 end}
+groupBrowse.ActivityDropdown={selectedValues={777}}
+groupBrowse.results={1,7001,7002,7003,7004}
+clock=1000
+addon.SetupNewMatches(groupBrowse,function() return groupMarkerState end)
+check(not groupRow.arfNewBadge.shown, "Initial group list is a baseline without NEW")
+local function newGroup(id,name,classes,slots)
+    local info={numMembers=#classes,leaderName=name,generalPlaystyle=2}
+    groupInfos[id],infos[id]=info,info
+    groupPlayers[id]={}
+    for i,class in ipairs(classes) do groupPlayers[id][i]=player(class) end
+    openSlots[id]=slots or {HEALER_REMAINING=1,DAMAGER_REMAINING=1}
+    groupBrowse.results[#groupBrowse.results+1]=id
+    groupRow.resultID=id
+    groupBrowse:UpdateResultList()
+end
+newGroup(7101,"New group",{"WARRIOR","MAGE","PRIEST"})
+check(groupRow.arfNewBadge.shown and groupRow.arfNewGlow.shown, "A new group matching Needs and class exclusion receives NEW")
+local observedAt=clock
+-- Known groups changing roster or opening a needed role are never new.
+groupPlayers[7002][2].classFilename="MAGE"
+openSlots[7002].HEALER_REMAINING=1
+groupRow.resultID=7002
+groupBrowse:UpdateResultList()
+check(not groupRow.arfNewBadge.shown, "An existing group gaining a matching roster and role does not receive NEW")
+groupPlayers[7004][3]=player("PALADIN")
+openSlots[7004]={HEALER_REMAINING=1}
+groupRow.resultID=7004
+groupBrowse:UpdateResultList()
+check(not groupRow.arfNewBadge.shown, "An incomplete known group becoming fully known does not receive NEW")
+groupInfos[7001].leaderName="Replacement leader"
+groupRow.resultID=7001
+groupBrowse:UpdateResultList()
+check(not groupRow.arfNewBadge.shown, "A leadership transfer in an existing group does not create NEW")
+local rosterReadsBeforeKnownRefresh=classReads
+groupBrowse:UpdateResultList()
+check(classReads==rosterReadsBeforeKnownRefresh, "NEW tracking does not rescan member classes for already observed groups")
+newGroup(7102,"Same class",{"ROGUE","PRIEST"})
+check(not groupRow.arfNewBadge.shown, "New groups containing the excluded class do not receive NEW")
+groupMarkerState.groupFilters.excludeMyClass=false
+addon.RefreshNewMatches()
+groupBrowse:UpdateResultList()
+check(not groupRow.arfNewBadge.shown, "Relaxing a class filter does not relabel an already observed group as NEW")
+newGroup(7103,"No healer slot",{"WARRIOR","MAGE"},{HEALER_REMAINING=0,DAMAGER_REMAINING=1})
+check(not groupRow.arfNewBadge.shown, "New groups without the selected role stay unmarked")
+groupMarkerState.groupFilters.roles={}
+groupBrowse:UpdateResultList()
+check(not groupRow.arfNewBadge.shown, "Removing a Needs filter does not manufacture NEW on known groups")
+groupMarkerState.groupFilters.styles[3]=true
+newGroup(7104,"Wrong style",{"WARRIOR","MAGE"})
+check(not groupRow.arfNewBadge.shown, "New group highlights honor playstyle filtering")
+groupMarkerState.groupFilters.styles={}
+-- A fresh ID for the same leader does not invent a second group.
+newGroup(7105,"New group",{"WARRIOR","PRIEST"})
+check(groupRow.arfNewBadge.shown, "A replacement result ID retains the original group highlight while it is unexpired")
+groupRow.resultID=7101
+clock=observedAt+14.9
+addon.RefreshNewMatches()
+check(groupRow.arfNewBadge.shown, "Group NEW remains visible before its 15-second expiry")
+clock=observedAt+15
+addon.RefreshNewMatches()
+check(not groupRow.arfNewBadge.shown, "Group NEW expires at 15 seconds without being extended by roster updates")
+groupRow.resultID=7105
+addon.RefreshNewMatches()
+check(not groupRow.arfNewBadge.shown, "A replacement group ID shares the original expiry instead of restarting NEW")
+clock=1016
+newGroup(7106,"Hover group",{"WARRIOR","PRIEST"})
+local pendingBefore=#timers
+groupRow.scripts.OnEnter(groupRow)
+check(#timers==pendingBefore+1 and timers[#timers].delay==1, "Hovering a NEW group schedules one second of acknowledgement")
+timers[#timers].callback()
+check(not groupRow.arfNewBadge.shown, "One second of hover acknowledges a NEW group")
+newGroup(7107,"Click group",{"WARRIOR","PRIEST"})
+LFGBrowseSearchEntry_OnClick(groupRow)
+check(not groupRow.arfNewBadge.shown, "Native group click acknowledges NEW")
+newGroup(7108,"Shared setting group",{"WARRIOR","PRIEST"})
+groupMarkerState.newMatches=false
+addon.RefreshNewMatches()
+check(not groupRow.arfNewBadge.shown, "Shared New matches off hides group badges immediately")
+groupMarkerState.newMatches=true
+addon.RefreshNewMatches()
+check(groupRow.arfNewBadge.shown, "Shared New matches on restores unexpired group badges")
+groupMarkerState.mode="players"
+addon.RefreshNewMatches()
+check(not groupRow.arfNewBadge.shown, "Switching to Players hides group decorations")
+-- A solo entry already seen in the mixed baseline is not new after a mode switch.
+groupRow.resultID=1
+groupBrowse:UpdateResultList()
+check(not groupRow.arfNewBadge.shown, "Switching modes does not mark baseline players as new")
+groupMarkerState.mode="groups"
+groupRow.resultID=7108
+addon.RefreshNewMatches()
+check(groupRow.arfNewBadge.shown, "Returning to Groups retains the existing highlight without restarting its lifetime")
+local selfInfo={numMembers=2,leaderName="Own group",hasSelf=true}
+infos[7109],groupInfos[7109]=selfInfo,selfInfo
+groupPlayers[7109]={player("WARRIOR"),player("PRIEST")}
+openSlots[7109]={HEALER_REMAINING=1}
+groupBrowse.results[#groupBrowse.results+1]=7109
+groupRow.resultID=7109
+groupBrowse:UpdateResultList()
+check(not groupRow.arfNewBadge.shown, "The player's own group is never marked NEW")
+
+-- Empty results explain only active filters, in the existing result area.
+local emptyGroupInfo={numMembers=2,generalPlaystyle=3,leaderName="Empty hint group"}
+infos[8201],groupInfos[8201]=emptyGroupInfo,emptyGroupInfo
+groupPlayers[8201]={player("ROGUE"),player("MAGE")}
+openSlots[8201]={TANK_REMAINING=0,HEALER_REMAINING=0,DAMAGER_REMAINING=1}
+LFGBrowseFrame.results={8201}
+LFGBrowseFrame.totalResults=1
+Switch("groups")
+SlashCmdList.FOREVERLFGFILTERS("reset")
+check(not emptyHelp.shown and not LFGBrowseFrame.NoResultsFound.shown, "Matching results show neither empty guidance nor the native empty label")
+local beforeEmptyHeight=LFGParentFrame.height
+box:SetScrollPercentage(0)
+click("roles","HEALER")
+check(emptyHelp.shown and emptyHelp.title.text=="No groups match your filters." and not LFGBrowseFrame.NoResultsFound.shown,
+    "Zero matching groups with existing listings shows a dedicated help block")
+check(emptyHelp.hint.text=="Try changing Needs.", "Role-only group hint mentions only Needs")
+check(LFGParentFrame.height==beforeEmptyHeight and box.percentage==0,
+    "Empty help leaves the card height and top scroll position unchanged")
+noClassCheck.scripts.OnClick(noClassCheck)
+check(emptyHelp.hint.text=="Try changing Needs or turning off Exclude ROGUE.",
+    "Group hint includes the actual excluded local class")
+styleButton.scripts.OnClick(styleButton)
+check(emptyHelp.hint.text=="Try changing Needs, turning off Exclude ROGUE or changing Styles.",
+    "Combined group hint includes the active playstyle filter")
+local beforeEmptyToggle=box.assignments
+noClassCheck.scripts.OnClick(noClassCheck)
+check(emptyHelp.hint.text=="Try changing Needs or changing Styles." and box.assignments==beforeEmptyToggle,
+    "Changing active filters updates guidance even when the empty provider does not change")
+ForeverLFGFiltersSession.classes.PRIEST=true
+ForeverLFGFiltersSession.roles.DAMAGER=true
+emptyHelp.reset.scripts.OnClick(emptyHelp.reset)
+check(not emptyHelp.shown and #box.provider.nodes[1].nodes==1 and not addon.IsActive(ForeverLFGFiltersSession),
+    "Empty-state Reset filters immediately restores group results")
+check(ForeverLFGFiltersSession.classes.PRIEST and ForeverLFGFiltersSession.roles.DAMAGER,
+    "Empty-state Reset in Groups preserves the other mode's choices")
+check(emptyHelp.reset.text=="Reset filters" and rawget(emptyHelp,"parent")==box.parent,
+    "Help and reset button live in the result viewport rather than the filter card")
+-- A known group that becomes matching removes the help through the normal update event.
+click("roles","HEALER")
+openSlots[8201].HEALER_REMAINING=1
+events.scripts.OnEvent(events,"LFG_LIST_SEARCH_RESULT_UPDATED",8201)
+flushTimers()
+check(not emptyHelp.shown and #box.provider.nodes[1].nodes==1,
+    "A native listing update removes guidance when a matching group becomes available")
+openSlots[8201].HEALER_REMAINING=0
+events.scripts.OnEvent(events,"LFG_LIST_SEARCH_RESULT_UPDATED",8201)
+flushTimers()
+check(emptyHelp.shown, "A listing update restores guidance when the last matching group disappears")
+LFGBrowseFrame.searching=true
+LFGBrowseFrame:UpdateResults()
+check(not emptyHelp.shown and statusLabel.text=="Searching...", "Filter guidance hides while Blizzard is searching")
+LFGBrowseFrame.searching=false
+LFGBrowseFrame:UpdateResults()
+check(emptyHelp.shown, "Successful results restore relevant filter guidance")
+LFGBrowseFrame.searchFailed=true
+LFGBrowseFrame:UpdateResults()
+check(not emptyHelp.shown and statusLabel.text=="Search failed", "A failed search hides filter guidance and keeps failure semantics")
+LFGBrowseFrame.searchFailed=false
+LFG_LIST_NO_RESULTS_FOUND="Blizzard no results"
+LFGBrowseFrame.results={}
+LFGBrowseFrame.totalResults=0
+LFGBrowseFrame:UpdateResults()
+check(not emptyHelp.shown and LFGBrowseFrame.NoResultsFound.shown and LFGBrowseFrame.NoResultsFound.text==LFG_LIST_NO_RESULTS_FOUND,
+    "True zero results retain Blizzard's no-results message without a misleading reset hint")
+LFGBrowseFrame.results={1}
+LFGBrowseFrame.totalResults=1
+LFGBrowseFrame:UpdateResults()
+check(not emptyHelp.shown and LFGBrowseFrame.NoResultsFound.shown,
+    "Zero listings of the selected type do not blame active filters")
+LFGBrowseFrame.results={8201}
+LFGBrowseFrame:UpdateResults()
+check(emptyHelp.shown, "Returning to filtered group results restores guidance")
+LFGBrowseFrame:Hide()
+check(not emptyHelp.shown, "Closing Browse hides filter guidance")
+LFGBrowseFrame:Show()
+LFGBrowseFrame.scripts.OnShow(LFGBrowseFrame)
+check(emptyHelp.shown, "Reopening Browse recomputes guidance from the current filters")
+-- The same help also explains individual-player class and role filters.
+Switch("players")
+SlashCmdList.FOREVERLFGFILTERS("reset")
+infos[8202]={numMembers=1,generalPlaystyle=3}
+players[8202]=player("ROGUE",true,false,false)
+LFGBrowseFrame.results={8202}
+LFGBrowseFrame.totalResults=1
+LFGBrowseFrame:UpdateResults()
+click("roles","HEALER")
+check(emptyHelp.shown and emptyHelp.title.text=="No players match your filters." and emptyHelp.hint.text=="Try changing Role.",
+    "Players gets its own title and role wording")
+click("classes","PRIEST")
+check(emptyHelp.hint.text=="Try changing Class or changing Role.", "Player hint reflects combined class and role selections")
+styleButton.scripts.OnClick(styleButton)
+check(emptyHelp.hint.text=="Try changing Class, changing Role or changing Styles.", "Player hint includes active playstyle filtering")
+ForeverLFGFiltersSession.groupFilters.roles.DAMAGER=true
+emptyHelp.reset.scripts.OnClick(emptyHelp.reset)
+check(not emptyHelp.shown and #box.provider.nodes[1].nodes==1,
+    "Empty-state Reset filters immediately restores individual-player results")
+check(ForeverLFGFiltersSession.groupFilters.roles.DAMAGER,
+    "Empty-state Reset in Players preserves the other mode's group filters")
+
+-- Stable ordering never edits source entries, category boundaries or self anchors.
+local function entry(id,index,members,selfListing)
+    return {resultID=id,index=index,info={numMembers=members or 1,hasSelf=selfListing}}
+end
+local partitionSource={entry(1,1,1,true),entry(2,2),entry(3,3),entry(4,4),entry(5,5,3),entry(6,6,3),entry(7,7,3,true),entry(8,8,3),entry(9,9,3)}
+local function entryIDs(entries)
+    local ids={}
+    for _,v in ipairs(entries) do ids[#ids+1]=v.resultID end
+    return table.concat(ids,",")
+end
+local partitioned=addon.PrioritizeNewEntries(partitionSource,{[1]=true,[3]=true,[4]=true,[6]=true,[7]=true,[9]=true})
+check(entryIDs(partitioned)=="1,3,4,2,6,5,7,9,8", "Stable promotion stays within native categories and preserves self-listing anchors")
+check(entryIDs(partitionSource)=="1,2,3,4,5,6,7,8,9" and partitioned[2]==partitionSource[3] and partitioned[2].index==3,
+    "Promotion retains original entry objects, source indexes and IDs without mutating Blizzard's order")
+check(entryIDs(addon.PrioritizeNewEntries(partitionSource,{}))==entryIDs(partitionSource), "No priority snapshot keeps natural order")
+
+-- Exercise the full native refresh path: observe before UpdateResults, then build once.
+Switch("players")
+SlashCmdList.FOREVERLFGFILTERS("reset")
+local sortRow=frame()
+sortRow.arfNewBadge=false
+sortRow.resultID=9001
+box.ForEachFrame=function(_,callback) callback(sortRow) end
+for id=9000,9005 do
+    infos[id]={numMembers=1,leaderName="SortPlayer"..id,hasSelf=id==9000 or nil}
+    players[id]=player("PRIEST",false,true,false)
+end
+LFGBrowseFrame.results={9000,9001,9002}
+LFGBrowseFrame.totalResults=3
+LFGBrowseFrame:UpdateResultList()
+clock=2000
+addon.SetupNewMatches(LFGBrowseFrame,function() return ForeverLFGFiltersSession end)
+local function visibleIDs()
+    local ids={}
+    local function collect(node)
+        if node.data and node.data.resultID then ids[#ids+1]=node.data.resultID end
+        for _,child in ipairs(node.nodes) do collect(child) end
+    end
+    collect(box.provider)
+    return table.concat(ids,",")
+end
+local function providerEntry(id)
+    local function find(node)
+        if node.data and node.data.resultID==id then return node.data end
+        for _,child in ipairs(node.nodes) do local found=find(child); if found then return found end end
+    end
+    return find(box.provider)
+end
+check(visibleIDs()=="9000,9001,9002", "First refresh preserves the natural baseline order")
+box:SetScrollPercentage(100/box:GetDerivedScrollRange(),true)
+local beforeSortAssignments=box.assignments
+LFGBrowseFrame.results={9000,9001,9003,9002,9004}
+LFGBrowseFrame.totalResults=5
+sortRow.resultID=9003
+LFGBrowseFrame:UpdateResultList()
+check(visibleIDs()=="9000,9003,9004,9001,9002" and sortRow.arfNewBadge.shown,
+    "New Players are promoted in the same refresh while the player's own listing stays first")
+check(box.assignments==beforeSortAssignments+2, "Refresh builds the addon provider once after Blizzard's native provider")
+check(providerEntry(9003).index==3 and providerEntry(9004).index==5,
+    "Reordered rows retain their native result IDs and source indexes for actions")
+check(table.concat(LFGBrowseFrame.results,",")=="9000,9001,9003,9002,9004", "The native results array is never reordered by the addon")
+check(math.abs(box:GetDerivedScrollOffset()-100)<0.001, "Refresh retains the pre-refresh pixel offset even when the native provider changes length")
+local promotedProvider=box.provider
+local assignmentsBeforeAck=box.assignments
+LFGBrowseSearchEntry_OnClick(sortRow)
+check(not sortRow.arfNewBadge.shown and box.provider==promotedProvider and box.assignments==assignmentsBeforeAck,
+    "Click clears NEW without changing provider, selection order or row position")
+sortRow.resultID=9004
+addon.RefreshNewMatches()
+check(sortRow.arfNewBadge.shown, "Other promoted entries keep their independent NEW state")
+clock=2015
+flushTimers()
+addon.RefreshNewMatches()
+check(not sortRow.arfNewBadge.shown and box.assignments==assignmentsBeforeAck and visibleIDs()=="9000,9003,9004,9001,9002",
+    "Badge expiry does not move promoted rows or rebuild the list")
+LFGBrowseFrame:UpdateResults()
+check(visibleIDs()=="9000,9003,9004,9001,9002", "Native row updates retain the frozen priority until a list refresh")
+clock=2016
+box:SetScrollPercentage(0)
+LFGBrowseFrame:UpdateResultList()
+check(visibleIDs()=="9000,9001,9003,9002,9004" and box.percentage==0,
+    "The next refresh restores natural order for expired/acknowledged matches without scrolling down")
+LFGBrowseFrame.results={9000,9001,9003,9002,9004,9005}
+LFGBrowseFrame.totalResults=6
+sortRow.resultID=9005
+LFGBrowseFrame:UpdateResultList()
+check(visibleIDs()=="9000,9005,9001,9003,9002,9004", "A later refresh promotes only the newly observed match")
+newOption.toggle()
+check(visibleIDs()=="9000,9001,9003,9002,9004,9005" and not sortRow.arfNewBadge.shown,
+    "Disabling the existing New matches setting restores Blizzard order and hides badges")
+newOption.toggle()
+check(visibleIDs()=="9000,9005,9001,9003,9002,9004", "Re-enabling NEW uses the current frozen priority snapshot")
+-- Clearing a hover acknowledgement keeps that same order.
+sortRow.scripts.OnEnter(sortRow)
+check(timers[#timers].delay==1, "A promoted row retains its native hover acknowledgement")
+timers[#timers].callback()
+check(not sortRow.arfNewBadge.shown and visibleIDs()=="9000,9005,9001,9003,9002,9004",
+    "Hover dismissal does not drop the row back into the list")
+
+-- Groups use the same path and still honor needed-role and class filters.
+Switch("groups")
+SlashCmdList.FOREVERLFGFILTERS("reset")
+for id=9100,9103 do
+    local info={numMembers=2,leaderName="SortGroup"..id,hasSelf=id==9100 or nil,generalPlaystyle=2}
+    infos[id],groupInfos[id]=info,info
+    groupPlayers[id]={player("WARRIOR"),player("PRIEST")}
+    openSlots[id]={HEALER_REMAINING=1,DAMAGER_REMAINING=1}
+end
+LFGBrowseFrame.results={9100,9101}
+LFGBrowseFrame.totalResults=2
+sortRow.resultID=9101
+LFGBrowseFrame:UpdateResultList()
+check(visibleIDs()=="9100,9101", "First observed groups keep their native baseline order")
+clock=2032
+LFGBrowseFrame.results={9100,9101,9102,9103}
+LFGBrowseFrame.totalResults=4
+sortRow.resultID=9102
+LFGBrowseFrame:UpdateResultList()
+check(visibleIDs()=="9100,9102,9103,9101" and sortRow.arfNewBadge.shown, "New Groups are promoted in the same refresh and self listings stay anchored")
+openSlots[9102].HEALER_REMAINING=0
+click("roles","HEALER")
+check(visibleIDs()=="9100,9103,9101", "Changing Needs filters the promoted snapshot without relabeling older groups as new")
+local beforeStableUpdate=box.assignments
+events.scripts.OnEvent(events,"LFG_LIST_SEARCH_RESULT_UPDATED",9101)
+flushTimers()
+check(box.assignments==beforeStableUpdate, "An unchanged group update does not rebuild or reorder the priority list")
+LFGBrowseFrame.ActivityDropdown.selectedValues={999}
+LFGBrowseFrame:UpdateResultList()
+check(visibleIDs()=="9100,9101,9103" and not sortRow.arfNewBadge.shown, "Changing dungeon/search context clears priority and starts a fresh baseline")
+
+-- Summary hover exposes full filter choices without touching list state.
+local summarySurface,filtersTooltip
+for _,f in ipairs(frames) do
+    if rawget(f,"isFilterSummaryHit") then summarySurface=f end
+end
+local function readSummary()
+    if filtersTooltip then filtersTooltip.notes={} end
+    summarySurface.scripts.OnEnter(summarySurface)
+    if not filtersTooltip then
+        for _,f in ipairs(frames) do
+            if rawget(f,"frameName")=="AzerothRoleFinderFiltersTooltip" then filtersTooltip=f end
+        end
+    end
+    return table.concat(filtersTooltip.notes or {},"\n")
+end
+Switch("players")
+SlashCmdList.FOREVERLFGFILTERS("reset")
+click("classes","PRIEST")
+click("classes","SHAMAN")
+local excludedWarrior=click("classes","WARRIOR")
+excludedWarrior.scripts.OnClick(excludedWarrior,"RightButton")
+click("roles","HEALER")
+disclosure.scripts.OnClick(disclosure)
+styleButton.scripts.OnClick(styleButton)
+local competitiveStyle
+for _,f in ipairs(frames) do if rawget(f,"styleID")==3 then competitiveStyle=f end end
+competitiveStyle.scripts.OnClick(competitiveStyle)
+disclosure.scripts.OnClick(disclosure)
+local summaryProvider,summaryHeight,summaryReads,summaryTimers=box.provider,LFGParentFrame.height,infoReads,#timers
+local summaryBody=readSummary()
+check(filtersTooltip.shown and filtersTooltip.text=="Active filters" and summaryBody:find("Classes: PRIEST, SHAMAN",1,true)
+    and summaryBody:find("Roles: Healer",1,true) and summaryBody:find("Excluded classes: WARRIOR",1,true),
+    "Summary hover explains selected classes, roles and class exclusions")
+check(not styleButton.shown and summaryBody:find("Styles: Relaxed, Competitive",1,true),
+    "Summary tooltip lists all selected playstyles even when Styles is collapsed")
+check(box.provider==summaryProvider and LFGParentFrame.height==summaryHeight and infoReads==summaryReads and #timers==summaryTimers,
+    "Summary hover adds no scans, timers, provider builds or card height")
+check(summarySurface.mouseClicks==false, "Summary hover does not intercept clicks")
+GameTooltip:Show()
+summarySurface.scripts.OnLeave(summarySurface)
+check(not filtersTooltip.shown and GameTooltip.shown, "Leaving summary hides only its own tooltip")
+readSummary()
+Switch("groups")
+check(not filtersTooltip.shown, "Switching modes closes stale summary details")
+SlashCmdList.FOREVERLFGFILTERS("reset")
+click("roles","TANK")
+click("roles","HEALER")
+noClassCheck.scripts.OnClick(noClassCheck)
+styleButton.scripts.OnClick(styleButton)
+summaryBody=readSummary()
+check(summaryBody:find("Needs: Tank, Healer",1,true) and summaryBody:find("Excluded class: ROGUE",1,true)
+    and summaryBody:find("Styles: Relaxed",1,true), "Groups summary explains needed roles, the local class exclusion and group playstyle")
+check(not summaryBody:find("PRIEST",1,true) and not summaryBody:find("SHAMAN",1,true) and not summaryBody:find("Competitive",1,true),
+    "Groups summary never leaks the separate player selections")
+noClassCheck.scripts.OnClick(noClassCheck)
+summaryBody=readSummary()
+check(not summaryBody:find("Excluded class:",1,true), "Disabled class exclusion is absent from the Groups summary")
+SlashCmdList.FOREVERLFGFILTERS("reset")
+check(not filtersTooltip.shown, "Reset closes stale summary details")
+summaryBody=readSummary()
+check(summaryBody:find("Needs: Any role",1,true) and summaryBody:find("Styles: All styles",1,true)
+    and summaryBody:find("No filters selected.",1,true), "An unfiltered mode explains that all options are included")
+summarySurface.scripts.OnHide(summarySurface)
+check(not filtersTooltip.shown, "Hiding the summary also closes its tooltip")
+Switch("players")
+for _,class in ipairs(addon.classOrder) do
+    if not ForeverLFGFiltersSession.classes[class] and not ForeverLFGFiltersSession.excluded[class] then click("classes",class) end
+end
+summaryBody=readSummary()
+check(summaryBody:find("Classes: PALADIN, HUNTER, ROGUE, PRIEST, SHAMAN, MAGE, WARLOCK, DRUID",1,true),
+    "Long class selections remain complete in the tooltip even when the summary text cannot fit")
+
+assert(loadfile("tests/quick_whisper.lua"))()(check,addon,{
+    frame=frame, frames=frames, infos=infos, players=players, groupInfos=groupInfos,
+    groupPlayers=groupPlayers, openSlots=openSlots, Switch=Switch, click=click, box=box,
+    settingsControl=settingsControl, setClock=function(value) clock=value end, flushTimers=flushTimers,
+})
+assert(loadfile("tests/player_whisper.lua"))()(check,addon,{
+    frame=frame, infos=infos, players=players, Switch=Switch, box=box,
+    setClock=function(value)clock=value end,
+})
+assert(loadfile("tests/onboarding.lua"))()(check, addon, {
+    frames=frames, Switch=Switch, click=click, box=box, settingsControl=settingsControl,
+})
+assert(loadfile("tests/favorites.lua"))()(check, addon, {frames=frames, box=box})
+assert(loadfile("tests/diagnostics.lua"))()(check, addon, {events=events})
 print(string.format("PASS: %d checks (filter, session, Blizzard integration harness)", checks))
