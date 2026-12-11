@@ -4,6 +4,12 @@ Class and role filters for Blizzard's Looking For Group browser in **WoW Forever
 
 Azeroth RoleFinder adds an icon-based filter panel to the existing LFG window. Find individual players by class and role, or groups with available positions for the roles you select, while keeping Blizzard's messages and invites.
 
+## Release 1.1.1
+
+Favorite activities are temporarily unavailable because selecting them through the addon could taint Blizzard's search controls and block Search. Select dungeons and raids directly in Blizzard's dropdown. Existing saved favorites are retained for a future implementation. Class, role and playstyle filters, Quick Whisper and the other features remain available.
+
+This release removes the known Favorites selection path and isolates the addon settings menu. It does not claim that every possible source of a blocked Search has been eliminated. If a search is blocked, the results area displays an explicit message instead of an endless spinner; `/arf trace` reports the saved failure.
+
 ## Features
 
 - **Players / Groups:** icon-and-text buttons switch between individual players and groups with open role positions. A single-person icon identifies Players, three people identify Groups, and the active mode has a gold icon and border. Each mode remembers its own filters for the session.
@@ -21,8 +27,7 @@ Azeroth RoleFinder adds an icon-based filter panel to the existing LFG window. F
 - **Whisper templates:** use separate Players and Groups tabs, Simple/Friendly/Short suggestions and a live preview. Players messages are plain-text invitations; Groups keeps the existing `{activity}` / `{role}` placeholders. One Save saves both drafts; Cancel discards unsaved edits in both tabs.
 - **Filter summary tooltip:** hover the summary at the bottom left of the card to see full class/role choices, class exclusions and playstyles, including collapsed Styles. Groups shows its own Needs, class exclusion and styles.
 - **Empty-result guidance:** if active filters hide all existing listings in the selected mode, the result area suggests changing those filters and offers Reset filters. A genuine zero-result search keeps Blizzard's normal message; searching and failed searches do not show filter advice.
-- **First-use tour:** a one-time account-wide welcome offers eight guided steps: Players/Groups, current-mode filters, Collapse/Pause, where to open Quick Whisper from the highlighted addon gear, the live Quick Whisper Players tab, the Groups tab, shared Save/send behavior, and Favorite activities. Back, Next, Skip and Done are available. Replay with **Start tour** in the gear menu. The tour temporarily expands a collapsed card and restores it when closed. The actual editor UI runs in an isolated demo with suggestions, live preview and the existing Groups tokens. Save is disabled and guarded; examples are discarded on exit. Saved messages and any open normal editor drafts remain untouched. Back, Skip, Cancel, Escape and browser close clean up the demo. No filters change and nothing is sent.
-- **Favorite activities:** select one or more activities in Blizzard's dropdown, then use the star to save each one for this character. If all selected activities are already favorites, the star removes them; a mixed selection saves the missing favorites and keeps existing ones. In the arrow menu, checking or unchecking immediately updates Blizzard's selection and starts one native search per click. There is no separate Search button or temporary draft. Unchecking the last activity or using **Clear selection** clears the native activity selection and searches all available activities in the current category. Picking another category replaces the previous category's choices. Native non-favorite selections are retained within the same category and shown in the menu. Saved favorites remain per character across logins, and addon Class/Role/Styles filters remain unchanged. Unchecking an active activity does not delete its saved favorite; use the star or **Remove a favorite** for that. Unavailable entries stay saved; selected unavailable entries can be unchecked. While a native search is in flight, further selection clicks are disabled; the open menu refreshes when the search finishes, without queued background searches. Batch saves are atomic and capped at 100 entries.
+- **First-use tour:** a one-time account-wide welcome offers seven guided steps: Players/Groups, current-mode filters, Collapse/Pause, where to open Quick Whisper from the highlighted addon gear, the live Quick Whisper Players tab, the Groups tab, shared Save/send behavior. Back, Next, Skip and Done are available. Replay with **Start tour** in the gear menu. The tour temporarily expands a collapsed card and restores it when closed. The actual editor UI runs in an isolated demo with suggestions, live preview and the existing Groups tokens. Save is disabled and guarded; examples are discarded on exit. Saved messages and any open normal editor drafts remain untouched. Back, Skip, Cancel, Escape and browser close clean up the demo. No filters change and nothing is sent.
 - **Collapse filters:** the +/- button beside the title keeps the current mode, summary, count, refresh age and settings visible while making more room for results. All filters stay active. A gold funnel beside + indicates selected active filters; it turns gray while paused. Hover for the current mode's complete selections. The funnel hides when expanded or no filters are selected. Expand to switch modes or edit selections.
 - **Pause filters:** the gear checkbox temporarily bypasses filters for the current Players or Groups mode. An orange summary and **Resume** button make the pause visible; choices remain intact. Each mode pauses independently. Pause and Collapse survive `/reload`, then reset on a fresh login.
 - **Display settings:** a small gear beside the addon title holds shared New matches and Compact options for both Players and Groups. Compact reduces the filter panel size without shrinking result rows.
@@ -53,11 +58,9 @@ If you download this repository as a ZIP, extract it and copy **only the inner `
 | Styles | Expand/collapse playstyle choices |
 | Class icon after Needs | In Groups, exclude your character's class; active state has a red X |
 | Display settings gear → New matches | Enable/disable NEW markers and new-first ordering for both modes |
-| Activity star | Save all selected activities, or remove them if all are already favorites |
-| Arrow beside the star | Check/uncheck to apply immediately; clear the last checkbox to search the whole category |
 | Title +/- | Collapse/expand the card without disabling filters |
 | Gear → Pause filters / Resume | Bypass/restore filters for the current mode, keeping selections |
-| Gear → Start tour | Replay the eight-step introduction |
+| Gear → Start tour | Replay the seven-step introduction |
 | Display settings gear → Compact | Shrink filter controls in both modes |
 | Reset | Clear filters and collapse Styles in the current mode |
 
@@ -103,13 +106,14 @@ In Groups messages, `{activity}` is the selected dungeon or area. Dungeon role l
 
 The envelope turns green only after an outgoing confirmation matching an explicit Quick Whisper send. Confirmation also acknowledges NEW without moving the row. While the sent indicator is active, refreshing or replacing the result ID does not mark that recipient's listing NEW again. It remembers just the latest Quick Whisper to that recipient for **ten minutes**, across listing refreshes. Another confirmed Quick Whisper restarts that time. The tooltip shows the sent text and age; it is not a read receipt. Personal/manual whispers are not recorded or shown. The addon subscribes to outgoing whisper confirmations only while its own send attempts are pending, and never collects incoming messages. Pending attempts expire after five seconds, and all transient text is cleared on logout; sent history is never saved to disk. The template preference itself is saved.
 
-Close the game before upgrading from 1.0.0: the TOC loads new Lua files and declares account-wide onboarding and per-character whisper/favorites settings.
+Close the game before upgrading from 1.0.0: the TOC loads new Lua files and declares account-wide onboarding and per-character whisper settings.
 
 ## Commands
 
 - `/arf` — show help and the installed version.
 - `/arf reset` — clear filters.
 - `/arf status` — show diagnostic counters and the last filtering error, if any.
+- `/arf trace` — show the most recent blocked Search stack and security diagnostics.
 - `/arf demo` — toggle a visual preview of friend, guild and recently grouped icons.
 - `/arf demo on` / `/arf demo off` — explicitly enable or disable that preview.
 
@@ -131,7 +135,7 @@ client's dungeon presence APIs work during a real run.
 
 ## Development and checks
 
-Current version: **1.1.0**.
+Current version: **1.1.1**.
 
 Run the offline Lua 5.1 regression suite from the repository root:
 
@@ -139,7 +143,7 @@ Run the offline Lua 5.1 regression suite from the repository root:
 lua5.1 tests/test.lua
 ```
 
-The suite contains **590 checks** using a simulated WoW API and frame environment. These cover player/group filters and counters, independent mode state and layouts, Collapse/Pause persistence and bypass behavior, first-use tour dismissal/replay and layout restoration, per-character favorites persistence and validation, native dungeon/raid switching, unavailable activities and single-search behavior, changes to available group slots and member classes, incomplete class data, optional roster-scan costs, scroll retention, event bursts, NEW lifetimes and hover cancellation, refresh status, player area display, friend/guild badges, dungeon history, and demo isolation. Offline checks do not replace in-game validation.
+The suite contains **561 checks** using a simulated WoW API and frame environment. These cover player/group filters and counters, independent mode state and layouts, Collapse/Pause persistence and bypass behavior, first-use tour dismissal/replay and layout restoration, changes to available group slots and member classes, incomplete class data, optional roster-scan costs, scroll retention, event bursts, NEW lifetimes and hover cancellation, refresh status, player area display, friend/guild badges, dungeon history, and demo isolation. Offline checks do not replace in-game validation.
 
 You can optionally run against Blizzard's actual `LFGBrowseMixin:UpdateResultList` and `UpdateResults` functions by supplying a local UI source file:
 
@@ -175,9 +179,9 @@ For each new release, update `## Version` in the TOC, the version displayed by
 then create an annotated tag matching the TOC version:
 
 ```sh
-# Example for the next release, after updating the version to 1.0.1:
-git tag -a v1.0.1 -m "Azeroth RoleFinder 1.0.1"
-git push origin v1.0.1
+# Example after updating all release metadata:
+git tag -a v1.1.1 -m "Azeroth RoleFinder 1.1.1"
+git push origin v1.1.1
 ```
 
 Tags with `-alpha` or `-beta` publish prereleases. CurseForge can still review
@@ -191,4 +195,4 @@ No open-source license has been selected yet.
 
 ### Interface blocked-action diagnostics
 
-After an interface action error, run `/arf status` before reloading. The report lists up to ten distinct `ADDON_ACTION_BLOCKED` / `ADDON_ACTION_FORBIDDEN` events, the native reported addon/function, occurrence count and current filter/layout state. Repeated events update the count without repeated notifications. Attribution is not proof of the original taint source. Records stay in memory and clear on reload; personal messages, listing names and history are not included. With the native profiler available, status also reports last/average/maximum filter execution time, including the native UI work invoked during filtering. This measures filtering work, not total game FPS. No new timers or global error-handler hooks are installed.
+After an interface action error, run `/arf status` before reloading. The report lists up to ten distinct `ADDON_ACTION_BLOCKED` / `ADDON_ACTION_FORBIDDEN` events, the native reported addon/function, occurrence count and current filter/layout state. Repeated events update the count without repeated notifications. Attribution is not proof of the original taint source. Event counters stay in memory and clear on reload. The latest blocked Search stack, addon build and security checkpoints are saved across reload for diagnosis; personal messages, listing names and history are not included. With the native profiler available, status also reports last/average/maximum filter execution time, including the native UI work invoked during filtering. This measures filtering work, not total game FPS. No new timers or global error-handler hooks are installed.

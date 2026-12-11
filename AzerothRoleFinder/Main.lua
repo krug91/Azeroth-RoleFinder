@@ -65,24 +65,101 @@ local lastSnapshot, dirtyResults = {}, {}
 local stats = { scans = 0, builds = 0, batches = 0 }
 local lastError, stage = nil, "idle"
 local blockedActions = {}
+local blockedSearch, searchFailureSerial = nil, 0
+local RenderBlockedSearch
+local function IsSearchFunction(name)
+    return name == "Search" or name == "Search()" or name == "C_LFGList.Search" or name == "C_LFGList.Search()"
+end
+-- Read-only probes: never reset Blizzard's variables to try to "clean" taint.
+-- Writing searching=false here would itself taint the next native search.
+local function SearchSecuritySnapshot()
+    if type(issecurevariable) ~= "function" then return "Security probes unavailable" end
+    local probes = {}
+    local function Probe(object, key, label)
+        if not object then return end
+        local ok, secure, owner = pcall(issecurevariable, object, key)
+        if ok and secure == false then probes[#probes+1] = label .. "=" .. tostring(owner or "unknown") end
+    end
+    Probe(_G, "LFGBrowse_DoSearch", "DoSearch")
+    Probe(_G, "LFGBrowseFrame", "BrowseFrame")
+    Probe(C_LFGList, "Search", "Search API")
+    if installed then
+        for _, key in ipairs({"searching", "searchFailed", "results", "SetSelectedSearchActivities", "UpdateResults"}) do
+            Probe(browse, key, key)
+        end
+        Probe(browse.CategoryDropdown, "selectedCategoryID", "Category selection")
+        Probe(browse.CategoryDropdown, "menuGenerator", "Category menu generator")
+        Probe(browse.CategoryDropdown, "menuDescription", "Category menu description")
+        Probe(browse.ActivityDropdown, "menuGenerator", "Activity menu generator")
+        Probe(browse.ActivityDropdown, "selectedValues", "Activity selection")
+        local values = browse.ActivityDropdown and browse.ActivityDropdown.selectedValues
+        if type(values) == "table" then
+            for index=1, math.min(#values, 100) do Probe(values, index, "Activity[" .. index .. "]") end
+        end
+    end
+    return #probes > 0 and table.concat(probes, "; ") or "Watched search variables are secure"
+end
+local securityCheckpoints = {}
+local menuRebuilds = {}
+local function WatchNativeMenu(dropdown, name)
+    if not dropdown or type(dropdown.SetupDropdown) ~= "function" or type(issecurevariable) ~= "function" then return end
+    hooksecurefunc(dropdown, "SetupDropdown", function()
+        local ok, secure, owner = pcall(issecurevariable, dropdown, "menuGenerator")
+        if not ok or secure ~= false then return end
+        local trace = type(debugstack) == "function" and debugstack(2, 20, 0):sub(1, 4000) or "Stack unavailable"
+        local report = name .. " menu rebuilt with taint owner=" .. tostring(owner or "unknown") .. "\n" .. trace
+        for _, previous in ipairs(menuRebuilds) do if previous == report then return end end
+        if #menuRebuilds == 4 then table.remove(menuRebuilds, 1) end
+        menuRebuilds[#menuRebuilds+1] = report
+    end)
+end
+local function SecurityCheckpoint(label)
+    if #securityCheckpoints == 12 then return end
+    securityCheckpoints[#securityCheckpoints+1] = label .. ": " .. SearchSecuritySnapshot()
+end
 local profile = type(debugprofilestop) == "function" and debugprofilestop or nil
 local filterTiming = { samples=0, total=0, last=0, maximum=0 }
 local function RecordBlockedAction(event, addonName, functionName)
     addonName = type(addonName) == "string" and addonName or "unknown"
     functionName = type(functionName) == "string" and functionName or "unknown"
+    local trace, security
+    if IsSearchFunction(functionName) then
+        trace = type(debugstack) == "function" and debugstack(3, 14, 0):sub(1, 4000) or "Stack unavailable"
+        security = SearchSecuritySnapshot()
+        blockedSearch = {addon=addonName, trace=trace, security=security}
+        -- Keep the most recent failure through /reload so the diagnostic can be
+        -- read from SavedVariables after the user recovers the native window.
+        AzerothRoleFinderDiagnostics = {version=1, lastSearch={
+            addon=addonName, func=functionName, trace=trace, security=security:sub(1, 4000),
+            build="1.1.1", setup=table.concat(securityCheckpoints, "\n"):sub(1, 12000),
+            menuRebuilds=table.concat(menuRebuilds, "\n---\n"),
+            timestamp=type(time) == "function" and time() or 0,
+        }}
+        local serial = searchFailureSerial
+        -- The event is synchronous: native DoSearch may still set searching=true
+        -- after the blocked API returns. Paint once after that stack unwinds.
+        C_Timer.After(0, function()
+            if serial == searchFailureSerial and RenderBlockedSearch then RenderBlockedSearch() end
+        end)
+    end
     for _, action in ipairs(blockedActions) do
         if action.event == event and action.addon == addonName and action.func == functionName then
             action.count = action.count + 1
             action.stage, action.mode, action.visible = stage, state.mode, installed and browse:IsVisible() or false
+            action.trace, action.security = trace, security
             return
         end
     end
     if #blockedActions == 10 then table.remove(blockedActions, 1) end
     blockedActions[#blockedActions+1] = {event=event, addon=addonName, func=functionName, count=1,
-        stage=stage, mode=state.mode, visible=installed and browse:IsVisible() or false}
+        stage=stage, mode=state.mode, visible=installed and browse:IsVisible() or false, trace=trace, security=security}
     if addonName == "AzerothRoleFinder" then
         print("Azeroth RoleFinder: Blizzard blocked " .. functionName .. ". Use /arf status for details.")
     end
+end
+function addon.GetSearchFailure()
+    if not blockedSearch then return nil end
+    return {addon=blockedSearch.addon, trace=blockedSearch.trace, security=blockedSearch.security}
 end
 function addon.GetActionDiagnostics()
     local copy = {}
@@ -256,6 +333,7 @@ local function UpdateControls()
     elseif state.collapsed and not tourForcesExpand then
         summaryText:SetText((groups and "Groups: " or "Players: ") .. summaryText:GetText())
     end
+
 end
 
 local function ApplyFiltersInternal(force)
@@ -330,8 +408,24 @@ local function ApplyFiltersInternal(force)
     browse:UpdateButtonState()
 end
 
+RenderBlockedSearch = function()
+    if not blockedSearch or not installed or not browse:IsVisible() then return false end
+    -- Cosmetic failure state only. Do not retry the protected call, alter native
+    -- search flags, or show old cached results as the answer to a failed search.
+    browse.SearchingSpinner:Hide()
+    browse.NoResultsFound:Hide()
+    countText:SetText("Search blocked - /reload")
+    emptyState.title:SetText("The game blocked this search.")
+    emptyState.hint:SetText("Type /reload, then use Blizzard's Refresh button.\n/arf trace shows the blocked search details.")
+    emptyState.reset:Hide()
+    emptyState:Show()
+    return true
+end
+
 local function ApplyFilters(force)
     if not installed or not browse:IsVisible() or applying then return end
+    if RenderBlockedSearch() then return end
+    emptyState.reset:Show()
     if browse.searching or browse.searchFailed then
         if emptyState then emptyState:Hide() end
         countText:SetText(browse.searching and "Searching..." or "Search failed")
@@ -492,7 +586,8 @@ UpdateLayout = function()
             classDivider:SetShown(groups and not collapsed)
             classDivider:SetPoint("TOPLEFT", 274, -72 - offset)
         end
-        if summaryText then summaryText:SetPoint("TOPLEFT", 10, collapsed and -49 or ((expanded and -166 or -140) - offset)) end
+        local summaryY = collapsed and -49 or ((expanded and -166 or -140) - offset)
+        if summaryText then summaryText:SetPoint("TOPLEFT", 10, summaryY) end
         panel:ClearAllPoints()
         panel:SetPoint("TOPLEFT", 16 / scale, -77 / scale)
         panel:SetPoint("TOPRIGHT", -16 / scale, -77 / scale)
@@ -519,6 +614,9 @@ local function Install()
         return
     end
     installed = true
+    SecurityCheckpoint("Before addon UI installation")
+    WatchNativeMenu(browse.CategoryDropdown, "Category")
+    WatchNativeMenu(browse.ActivityDropdown, "Activity")
     baseHeight = LFGParentFrame:GetHeight()
     panel = CreateFrame("Frame", "ForeverLFGFiltersPanel", browse, "BackdropTemplate")
     panel:SetPoint("TOPLEFT", 16, -77)
@@ -636,7 +734,11 @@ local function Install()
         button:SetScript("OnLeave", function() GameTooltip:Hide() end)
         styleButtons[id] = button
     end
-    settingsButton = CreateFrame("DropdownButton", nil, panel, "LFGOptionsButton")
+    settingsButton = addon.CreateLocalMenuButton(panel)
+    settingsButton.Icon = settingsButton:CreateTexture(nil, "ARTWORK")
+    settingsButton.Icon:SetAtlas("OptionsIcon-Brown")
+    settingsButton.Icon:SetAllPoints(settingsButton)
+    settingsButton.Icon:SetAlpha(0.8)
     settingsButton.isSettingsButton = true
     settingsButton:SetSize(18, 18)
     settingsButton:SetPoint("LEFT", titleText, "RIGHT", 6, 0)
@@ -818,12 +920,13 @@ local function Install()
     browse.BackgroundArt:SetPoint("TOPLEFT", 4, -80 - extraHeight)
     browse.BackgroundArt:SetPoint("BOTTOMRIGHT", -4, 3)
     hooksecurefunc(browse, "UpdateResults", ApplyFilters)
+    SecurityCheckpoint("After filter panel and result hook")
     if addon.SetupNewMatches then addon.SetupNewMatches(browse, function() return state end) end
     if addon.SetupPlayerSocial then addon.SetupPlayerSocial(browse) end
     if addon.SetupQuickWhisper then addon.SetupQuickWhisper(browse, function() return state end) end
     if addon.SetupPlayerArea then addon.SetupPlayerArea(browse) end
     if addon.SetupDungeonHistory then addon.SetupDungeonHistory(browse) end
-    if addon.SetupFavoriteActivities then addon.SetupFavoriteActivities(browse) end
+    SecurityCheckpoint("After row features")
     if addon.SetupOnboarding then
         onboarding = addon.SetupOnboarding(browse, panel, modeButtons, settingsButton, collapseButton,
             function() return state end, function(expand)
@@ -833,6 +936,7 @@ local function Install()
             end)
     end
     browse:HookScript("OnShow", function()
+        SecurityCheckpoint("Native browse OnShow")
         UpdateLayout(); Refresh()
         if onboarding then onboarding:MaybeWelcome() end
     end)
@@ -846,12 +950,25 @@ events:RegisterEvent("ADDON_LOADED")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("LFG_LIST_SEARCH_RESULT_UPDATED")
+events:RegisterEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+events:RegisterEvent("LFG_LIST_SEARCH_FAILED")
 events:RegisterEvent("ADDON_ACTION_BLOCKED")
 events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
 events:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
         local addonName, functionName = ...
         RecordBlockedAction(event, addonName, functionName)
+    elseif event == "LFG_LIST_SEARCH_RESULTS_RECEIVED" or event == "LFG_LIST_SEARCH_FAILED" then
+        local hadBlockedSearch = blockedSearch ~= nil
+        blockedSearch = nil
+        searchFailureSerial = searchFailureSerial + 1
+        if installed and hadBlockedSearch then
+            emptyState:Hide()
+            emptyState.reset:Show()
+            -- The native frame handles results; this callback only clears our
+            -- error notice, regardless of which event handler ran first.
+            C_Timer.After(0, function() ApplyFilters(false) end)
+        end
     elseif event == "PLAYER_ENTERING_WORLD" then
         local initialLogin, isReload = ...
         if initialLogin or isReload then
@@ -920,11 +1037,45 @@ SlashCmdList.FOREVERLFGFILTERS = function(message)
         ForeverLFGFiltersSession = state
         Refresh()
         print("Azeroth RoleFinder: filters reset.")
+    elseif message:lower():match("^trace%s*$") then
+        print("Azeroth RoleFinder search trace (since reload):")
+        local found = false
+        for _, line in ipairs(securityCheckpoints) do print(line) end
+        for _, report in ipairs(menuRebuilds) do
+            for line in report:gmatch("[^\n]+") do print(line) end
+        end
+        for _, action in ipairs(blockedActions) do
+            if action.trace then
+                found = true
+                print(action.event .. ": " .. action.addon .. " / " .. action.func)
+                print(action.security)
+                for line in action.trace:gmatch("[^\n]+") do print(line) end
+            end
+        end
+        if not found then
+            local previous = type(AzerothRoleFinderDiagnostics) == "table" and AzerothRoleFinderDiagnostics.lastSearch
+            if type(previous) == "table" and type(previous.trace) == "string" and type(previous.security) == "string" then
+                print("Most recent saved Search failure (may be from before reload):")
+                if type(previous.build) == "string" then print("Saved build: " .. previous.build) end
+                if type(previous.setup) == "string" then
+                    for line in previous.setup:sub(1, 12000):gmatch("[^\n]+") do print(line) end
+                end
+                if type(previous.menuRebuilds) == "string" then
+                    for line in previous.menuRebuilds:sub(1, 17000):gmatch("[^\n]+") do print(line) end
+                end
+                print(previous.security:sub(1, 4000))
+                for line in previous.trace:sub(1, 4000):gmatch("[^\n]+") do print(line) end
+            else
+                print("No blocked Search recorded. Reproduce the problem, then run /arf trace.")
+            end
+        end
     elseif message:lower():match("^status%s*$") then
-        print(string.format("Azeroth RoleFinder 1.1.0: scans=%d, builds=%d, event batches=%d, visible=%s",
+        print(string.format("Azeroth RoleFinder 1.1.1: scans=%d, builds=%d, event batches=%d, visible=%s",
             stats.scans, stats.builds, stats.batches, tostring(installed and browse:IsVisible())))
         print("Filter state: applying=" .. tostring(applying) .. ", searching=" .. tostring(installed and browse.searching) .. ", stage=" .. stage)
         print("UI state: installed=" .. tostring(installed) .. ", layoutBusy=" .. tostring(layoutBusy))
+        print("Search security: " .. SearchSecuritySnapshot())
+        if blockedSearch then print("Search blocked: /arf trace shows the call stack. /reload resets the native UI.") end
         if profile and filterTiming.samples > 0 then
             print(string.format("Filter time (ms): last=%.2f, average=%.2f, max=%.2f, samples=%d",
                 filterTiming.last, filterTiming.total / filterTiming.samples, filterTiming.maximum, filterTiming.samples))
@@ -940,7 +1091,7 @@ SlashCmdList.FOREVERLFGFILTERS = function(message)
         end
         if lastError then print("Last filter error: " .. lastError) end
     else
-        print("Azeroth RoleFinder 1.1.0 — /arf reset clears filters. /arf status shows diagnostics. /arf demo previews friend, guild and history icons.")
+        print("Azeroth RoleFinder 1.1.1 — /arf reset clears filters. /arf status shows diagnostics. /arf trace shows blocked Search details. /arf demo previews indicators.")
     end
 end
 Install()

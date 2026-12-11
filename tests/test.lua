@@ -3,7 +3,7 @@ local addon = {}
 assert(loadfile(root .. "/Filter.lua"))("AzerothRoleFinder", addon)
 assert(loadfile(root .. "/QuickWhisper.lua"))("AzerothRoleFinder", addon)
 assert(loadfile(root .. "/WhisperUI.lua"))("AzerothRoleFinder", addon)
-assert(loadfile(root .. "/FavoriteActivities.lua"))("AzerothRoleFinder", addon)
+assert(loadfile(root .. "/LocalMenu.lua"))("AzerothRoleFinder", addon)
 assert(loadfile(root .. "/Onboarding.lua"))("AzerothRoleFinder", addon)
 local checks = 0
 local function check(value, message)
@@ -249,6 +249,16 @@ end
 local profileTicks=0
 debugprofilestop=function() profileTicks=profileTicks+0.5; return profileTicks end
 local eventsIndex = #frames + 1
+issecurevariable=function(object,key)
+    local tainted=rawget(object,"testTaint")
+    return not (tainted and tainted[key]), tainted and tainted[key]
+end
+local function nativeHeaderMutation() error("Addon must leave Blizzard's search header geometry untouched") end
+LFGBrowseFrame.CategoryDropdown.SetWidth=nativeHeaderMutation
+LFGBrowseFrame.ActivityDropdown.ClearAllPoints=nativeHeaderMutation
+LFGBrowseFrame.ActivityDropdown.SetPoint=nativeHeaderMutation
+LFGBrowseFrame.RefreshButton.ClearAllPoints=nativeHeaderMutation
+LFGBrowseFrame.RefreshButton.SetPoint=nativeHeaderMutation
 assert(loadfile(root .. "/Main.lua"))("AzerothRoleFinder", addon)
 local events = frames[eventsIndex]
 local emptyHelp
@@ -1610,6 +1620,14 @@ assert(loadfile("tests/player_whisper.lua"))()(check,addon,{
 assert(loadfile("tests/onboarding.lua"))()(check, addon, {
     frames=frames, Switch=Switch, click=click, box=box, settingsControl=settingsControl,
 })
-assert(loadfile("tests/favorites.lua"))()(check, addon, {frames=frames, box=box})
+local legacyState=addon.RestoreState({activityIDs={[797]=true}},true)
+check(not addon.HasSelections(legacyState) and addon.Matches({classFilename="WARRIOR",lfgRoles={tank=true}},legacyState,{activityIDs={999}}),
+    "Retired local favorite selections cannot silently hide listings after an upgrade")
+check(not addon.favoriteActivities and not addon.SetupFavoriteActivities,
+    "The release does not install experimental favorite controls or native selection callbacks")
 assert(loadfile("tests/diagnostics.lua"))()(check, addon, {events=events})
+assert(loadfile("tests/search_block.lua"))()(check, addon, {
+    events=events, frames=frames, box=box, flushTimers=flushTimers, nativeSource=arg[2],
+})
+assert(loadfile("tests/local_menu.lua"))()(check,addon)
 print(string.format("PASS: %d checks (filter, session, Blizzard integration harness)", checks))

@@ -119,15 +119,9 @@ return function(check, addon, env)
     press(tour.back)
     check(demo.mode=="players" and demo.edit:GetText()=="Temporary player example", "Back restores the previous demonstration tab")
     press(tour.nextButton); press(tour.nextButton)
-    check(tour.step==7 and tour.nextButton.text=="Next" and not demo.save.enabled,
+    check(tour.step==7 and tour.nextButton.text=="Done" and not demo.save.enabled,
         "Final step explains the shared Save without enabling it")
     press(tour.nextButton)
-    check(tour.active and tour.step==8 and tour.nextButton.text=="Done" and not demo.shown,
-        "Favorites step highlights header shortcuts after closing the editor demo")
-    check(not next(AzerothRoleFinderFavorites.activities), "Tour does not save example favorites or change native activity selection")
-    press(tour.back)
-    check(tour.active and tour.step==7 and demo.shown, "Back from favorites reopens the editor demonstration")
-    press(tour.nextButton); press(tour.nextButton)
     check(not tour.active and not tour.highlight.shown and chosenState.collapsed and LFGParentFrame.height==savedHeight,
         "Done clears highlight and restores the chosen collapse")
     check(not demo.shown and rawget(demo,"drafts")==nil and demo.edit:GetText()=="" and demo.preview.text=="",

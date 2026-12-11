@@ -3,10 +3,10 @@
 ## IconTexture: Interface\AddOns\AzerothRoleFinder\Assets\Icon-AddOns.tga
 ## Notes: Class and role icons inside Blizzard's Looking For Group browser.
 ## Author: Krug
-## Version: 1.1.0
+## Version: 1.1.1
 ## AllowLoadGameType: camelot
 ## SavedVariables: AzerothRoleFinderOnboarding
-## SavedVariablesPerCharacter: ForeverLFGFiltersSession, AzerothRoleFinderHistory, AzerothRoleFinderWhisperSettings, AzerothRoleFinderFavorites
+## SavedVariablesPerCharacter: ForeverLFGFiltersSession, AzerothRoleFinderHistory, AzerothRoleFinderWhisperSettings, AzerothRoleFinderFavorites, AzerothRoleFinderDiagnostics
 
 Filter.lua
 NewMatches.lua
@@ -16,6 +16,6 @@ PlayerSocial.lua
 DungeonHistory.lua
 QuickWhisper.lua
 WhisperUI.lua
-FavoriteActivities.lua
+LocalMenu.lua
 Onboarding.lua
 Main.lua

@@ -72,62 +72,48 @@ function addon.SetupOnboarding(browse, panel, modes, settings, collapse, getStat
         highlight:SetFrameStrata(editor and "FULLSCREEN_DIALOG" or "DIALOG")
         highlight:ClearAllPoints()
         if self.step == 1 then
-            heading = "1 / 8 - Players and Groups"
+            heading = "1 / 7 - Players and Groups"
             text = "Use Players to recruit individual players. Use Groups to find a group to join. Each mode keeps its own filters."
             highlight:SetPoint("TOPLEFT", modes.players, "TOPLEFT", -3, 3)
             highlight:SetPoint("BOTTOMRIGHT", modes.groups, "BOTTOMRIGHT", 3, -3)
         elseif self.step == 2 then
-            heading = "2 / 8 - Your filters"
+            heading = "2 / 7 - Your filters"
             text = groups and "Needs matches any selected role with an open position. The class icon excludes groups containing your class. Styles filters playstyle."
                 or "Choose multiple classes and roles. Any selected class and any selected role can match. Right-click a class to exclude it. Styles filters playstyle."
             highlight:SetPoint("TOPLEFT", panel, "TOPLEFT", 4, -59)
             highlight:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -4, 33)
         elseif self.step == 3 then
-            heading = "3 / 8 - Collapse and Pause"
+            heading = "3 / 7 - Collapse and Pause"
             text = "The - button collapses the card while filters stay active. In the gear menu, Pause filters shows every listing in this mode and keeps your choices. Resume reapplies them."
             highlight:SetPoint("TOPLEFT", settings, "TOPLEFT", -4, 4)
             highlight:SetPoint("BOTTOMRIGHT", collapse, "BOTTOMRIGHT", 4, -4)
         elseif self.step == 4 then
-            heading = "4 / 8 - Open Quick Whisper"
+            heading = "4 / 7 - Open Quick Whisper"
             text = "To open this editor yourself:\n\n|cffffd100Addon gear > Edit whisper messages...|r\n\nChoose Open preview to try a safe example. Nothing is saved or sent."
             highlight:SetPoint("TOPLEFT", settings, "TOPLEFT", -4, 4)
             highlight:SetPoint("BOTTOMRIGHT", settings, "BOTTOMRIGHT", 4, -4)
             popup:ClearAllPoints()
             popup:SetPoint("TOPLEFT", settings, "BOTTOMLEFT", -12, -8)
         elseif self.step == 5 then
-            heading = "5 / 8 - Invite players"
+            heading = "5 / 7 - Invite players"
             text = "|cffffd100Open anytime: gear > Edit whisper messages...|r\n\nPlayers has its own plain-text invitation. Try Simple, Friendly or Short and check Live preview. These temporary examples are not saved or sent."
             if editor then
                 highlight:SetPoint("TOPLEFT", editor.tabs.players, "TOPLEFT", -3, 3)
                 highlight:SetPoint("BOTTOMRIGHT", editor.tabs.players, "BOTTOMRIGHT", 3, -3)
             end
         elseif self.step == 6 then
-            heading = "6 / 8 - Join a group"
+            heading = "6 / 7 - Join a group"
             text = "The Groups tab keeps a separate message. {activity} inserts the dungeon or area and {role} inserts your selected Needs roles. Try the suggestion buttons and check Live preview. Multiple roles use all your selected roles."
             if editor then
                 highlight:SetPoint("TOPLEFT", editor.tabs.groups, "TOPLEFT", -3, 3)
                 highlight:SetPoint("BOTTOMRIGHT", editor.tabs.groups, "BOTTOMRIGHT", 3, -3)
             end
         elseif self.step == 7 then
-            heading = "7 / 8 - Save and send"
-            text = "Normally Save saves BOTH tabs; Cancel discards both drafts. Save is disabled in this demo. In the list, a gold envelope opens your message for review. Green means a confirmed send within 10 minutes. Next closes this preview without saving."
+            heading = "7 / 7 - Save and send"
+            text = "Normally Save saves BOTH tabs; Cancel discards both drafts. Save is disabled in this demo. In the list, a gold envelope opens your message for review. Green means a confirmed send within 10 minutes. Done closes this preview without saving."
             if editor then
                 highlight:SetPoint("TOPLEFT", editor.save, "TOPLEFT", -3, 3)
                 highlight:SetPoint("BOTTOMRIGHT", editor.save, "BOTTOMRIGHT", 3, -3)
-            end
-        end
-        if self.step == 8 then
-            highlight:SetParent(browse)
-            heading = "8 / 8 - Favorite activities"
-            text = "Select activities in Blizzard's dropdown and click the star to save them for this character. In Favorites, check or uncheck activities to apply them immediately. Uncheck the last one to show all activities in the category. Dungeons and raids use separate categories. The tour saves nothing automatically."
-            local favorites = addon.favoriteActivities
-            if favorites then
-                highlight:SetPoint("TOPLEFT", favorites.star, "TOPLEFT", -3, 3)
-                highlight:SetPoint("BOTTOMRIGHT", favorites.menuButton, "BOTTOMRIGHT", 3, -3)
-            else
-                text = "Favorite activities shortcuts appear beside Blizzard's activity dropdown on supported LFG layouts. Save activities for this character; check or uncheck your favorites to apply them immediately."
-                highlight:SetPoint("TOPLEFT", settings, "TOPLEFT", -4, 4)
-                highlight:SetPoint("BOTTOMRIGHT", settings, "BOTTOMRIGHT", 4, -4)
             end
         end
         title:SetText(heading)
@@ -135,7 +121,7 @@ function addon.SetupOnboarding(browse, panel, modes, settings, collapse, getStat
         back:SetEnabled(self.step > 1)
         back:Show()
         skip:Show()
-        nextButton:SetText(self.step == 8 and "Done" or self.step == 4 and "Open preview" or "Next")
+        nextButton:SetText(self.step == 7 and "Done" or self.step == 4 and "Open preview" or "Next")
         highlight:Show()
     end
     function controller:Stop()
@@ -173,7 +159,7 @@ function addon.SetupOnboarding(browse, panel, modes, settings, collapse, getStat
     end)
     nextButton:SetScript("OnClick", function()
         if controller.welcome then controller:Start()
-        elseif controller.active and controller.step < 8 then controller.step = controller.step + 1; controller:RefreshStep()
+        elseif controller.active and controller.step < 7 then controller.step = controller.step + 1; controller:RefreshStep()
         else controller:Stop() end
     end)
     local function Dismiss() Seen(); controller:Stop() end

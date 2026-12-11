@@ -1,3 +1,17 @@
+Azeroth RoleFinder 1.1.1
+
+Search reliability
+- Temporarily withdraw Favorite activities. Its native selection path could taint Blizzard's dropdown state and block Search. Select dungeons and raids directly in Blizzard's dropdown. Existing saved favorites are retained.
+- Remove experimental local Favorites filters and native-selection diagnostic buttons. Old local filter selections no longer affect results after upgrading.
+- Use addon-owned settings menus without sharing Blizzard's dropdown menu controls.
+- Correct menu title formatting that could cause a Lua error.
+- Display an explicit blocked-search notice instead of leaving an endless loader. Never retry protected searches or reset Blizzard's search state from addon code.
+- Keep bounded, read-only Search diagnostics available through /arf status and /arf trace. Other potential causes of blocked searches remain under investigation.
+- Update the first-use tour to seven steps, ending with Quick Whisper Save/send.
+
+Upgrade
+- Close WoW completely before replacing the addon folder. Reloading alone cannot unload Lua modules removed from the TOC.
+
 Azeroth RoleFinder 1.1.0
 
 New features
